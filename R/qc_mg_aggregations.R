@@ -120,7 +120,11 @@
 # Group columns are whatever `fn` returned that is not one of the three reserved
 # names, so a per-table function names its own grouping and nothing has to be
 # declared twice.
-.qc_aggregation_issues <- function(spec, failures, data) {
+#
+# The group key is also recorded as data in `group_selector`, a canonical
+# annotation selector plus `table_id`, so qc_run() can match a group-level QC
+# waiver against it without parsing `detail`.
+.qc_aggregation_issues <- function(spec, failures, data, table_id) {
   reserved <- c("observed", "expected", "issue")
   group_cols <- setdiff(names(failures), reserved)
 
@@ -172,7 +176,29 @@
     column = spec$column,
     col_index = which(colnames(data) == spec$column)[1],
     value = as.character(failures$observed),
-    detail = detail
+    detail = detail,
+    group_selector = .qc_group_selectors(failures, group_cols, table_id)
+  )
+}
+
+# One canonical selector per failing group: its key columns plus `table_id`.
+#
+# A key whose value is NA (or empty) is left out rather than failing the whole
+# selector, since utl_mg_format_selector() cannot express a missing value. That
+# only makes the selector less specific, and a waiver naming that key with a
+# real value still cannot match it.
+.qc_group_selectors <- function(failures, group_cols, table_id) {
+  vapply(
+    seq_len(nrow(failures)),
+    function(i) {
+      keys <- lapply(group_cols, function(cn) failures[[cn]][[i]])
+      names(keys) <- group_cols
+      vals <- vapply(keys, .selector_value, character(1))
+      keys <- keys[!is.na(vals) & nzchar(vals)]
+      keys$table_id <- table_id
+      utl_mg_format_selector(keys)
+    },
+    character(1)
   )
 }
 
@@ -308,6 +334,9 @@ qc_aggregation_failures <- function(data, table_id) {
 #'   than sitting in one row; `column` and `col_index` identify the aggregated
 #'   column (`point_count`); `value` holds the observed aggregate; and `detail`
 #'   names the group key, the observed aggregate and the expected total.
+#'   `group_selector` holds the same group key as a canonical annotation
+#'   selector, with `table_id` added, so a `qc_waiver` annotation can
+#'   acknowledge the group (see [qc_run()]).
 #'   `rule_id` is `NA` — these issues come from code, not from a rule table.
 #'
 #' @details
@@ -388,7 +417,7 @@ qc_check_aggregation <- function(data, table_id) {
   }
 
   new_qc_issues(
-    .qc_aggregation_issues(spec, failures, data),
+    .qc_aggregation_issues(spec, failures, data, table_id),
     n_rows = nrow(data),
     checks_run = "qc_check_aggregation"
   )

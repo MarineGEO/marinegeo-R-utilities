@@ -20,6 +20,19 @@
   paste(as.character(x), collapse = ", ")
 }
 
+# How many issues a QC waiver has acknowledged. Tolerates a frame without the
+# column, such as one built by hand in a test.
+.qc_report_n_acknowledged <- function(x) {
+  if ("annotation_id" %in% names(x)) sum(!is.na(x$annotation_id)) else 0L
+}
+
+# ", N acknowledged" for appending to a count, or "" when there are none, so
+# a run without waivers prints exactly as it always has.
+.qc_report_ack_suffix <- function(x) {
+  n_ack <- .qc_report_n_acknowledged(x)
+  if (n_ack > 0L) sprintf(", %d acknowledged", n_ack) else ""
+}
+
 # Build the report as a character vector of lines. Pure: no side effects, so
 # tests can assert on exact strings without capturing conditions. Reads only
 # attributes and the `check`/`severity` columns, and tolerates the NULL
@@ -52,6 +65,8 @@
 
   # One line per check, in dispatch order (the attribute preserves it). A check
   # with zero rows is a pass: .qc_status() already returns "pass" for that.
+  # So is a check whose issues are all acknowledged, since .qc_status()
+  # ignores those; the count still shows them.
   for (nm in checks_run) {
     rows <- x[!is.na(x$check) & x$check == nm, , drop = FALSE]
     n_issues <- nrow(rows)
@@ -64,10 +79,11 @@
     )
     if (n_issues > 0) {
       line <- sprintf(
-        "%s (%d issue%s)",
+        "%s (%d issue%s%s)",
         line,
         n_issues,
-        if (n_issues == 1) "" else "s"
+        if (n_issues == 1) "" else "s",
+        .qc_report_ack_suffix(rows)
       )
     }
     lines <- c(lines, line)
@@ -108,12 +124,13 @@
     lines <- c(
       lines,
       sprintf(
-        "Status: %s - %d issue%s across %d check%s",
+        "Status: %s - %d issue%s across %d check%s%s",
         toupper(.qc_status(x)),
         n_issues,
         if (n_issues == 1) "" else "s",
         n_checks,
-        if (n_checks == 1) "" else "s"
+        if (n_checks == 1) "" else "s",
+        .qc_report_ack_suffix(x)
       )
     )
   }

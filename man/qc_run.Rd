@@ -4,7 +4,14 @@
 \alias{qc_run}
 \title{Run all applicable QC tests on a MarineGEO data table}
 \usage{
-qc_run(x, table_id, sheet = 1L, partial = FALSE, verbose = TRUE)
+qc_run(
+  x,
+  table_id,
+  sheet = 1L,
+  partial = FALSE,
+  verbose = TRUE,
+  annotations = NULL
+)
 }
 \arguments{
 \item{x}{A data frame, tibble, file path (character string), Arrow Dataset,
@@ -30,6 +37,13 @@ with its status (\code{PASS}, \code{WARN} or \code{FAIL}) and issue count, then 
 status footer. Purely informational — it does not affect the returned
 object. Use \code{verbose = FALSE} or wrap the call in \code{\link[=suppressMessages]{suppressMessages()}} to
 silence it.}
+
+\item{annotations}{Optional. An annotations table in the \code{annotations-v1}
+schema (a data frame, or anything \code{x} accepts), e.g. the repo's
+\verb{*-annotations-v1} table. Its active \code{qc_waiver} annotations mark the
+issues they match as acknowledged; see \strong{QC waivers} below. Requires a
+\code{row_uuid} column in the data: \code{qc_run()} stops with an error if there
+is none (L1 and staging files, Reef Life Survey).}
 }
 \value{
 A \link{qc_issues} tibble: one row per detected problem across all
@@ -38,8 +52,8 @@ check in the \code{check} column. Run-level metadata rides along as attributes
 — \code{table_id}, \code{n_rows} (rows validated), \code{checks_run} (which checks
 executed), \code{checks_skipped} (checks not applicable to the input),
 \code{columns} (the columns validated), and \code{status} (the worst severity
-present: \code{"fail"} > \code{"warn"} > \code{"pass"}). See \link{qc_issues} for the full
-column description.
+among open issues: \code{"fail"} > \code{"warn"} > \code{"pass"}). See \link{qc_issues} for
+the full column description.
 }
 \description{
 Single entry point for the MarineGEO QA/QC test suite. Given a data object
@@ -92,6 +106,27 @@ where nothing was checked. With \code{verbose = TRUE} the run therefore reports
 which checks executed and how each fared, so a passing check is visible
 rather than merely silent. A run where no checks applied reports
 \verb{NOT CHECKED} instead of a pass.
+
+\strong{QC waivers:} with \code{annotations}, each issue is matched against the
+active annotations whose type acknowledges QC (\code{qc_waiver}). A matched
+issue keeps its \code{severity}, gets the waiver's \code{annotation_id}, and no
+longer counts toward \code{status}.
+\itemize{
+\item A row-level issue matches through its \code{row_uuid}: the waiver's
+selector must resolve to that row (see
+\code{\link[=utl_mg_resolve_annotations]{utl_mg_resolve_annotations()}}), so a row, sample-event or other
+multi-key waiver all work.
+\item An aggregation issue (one per group, \code{row = NA}) matches when every
+key of the waiver's selector appears in the issue's \code{group_selector}
+with the same value. A \code{sample_event_id} + \code{table_id} waiver therefore
+acknowledges every failing group in that event.
+\item In both cases a waiver that sets \code{column_name} or \code{rule_id} only
+matches issues with that \code{column} or \code{rule_id}.
+\item Any other issue with \code{row = NA} (a missing column, say) cannot be
+waived.
+}
+When several waivers match one issue, the first in \code{annotations} is
+recorded.
 
 \strong{Arrow support:} Arrow Datasets and Tables are collected into memory via
 \code{\link[dplyr:collect]{dplyr::collect()}} before testing. This requires the \code{arrow} package.

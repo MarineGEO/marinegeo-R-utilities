@@ -32,6 +32,12 @@
 #'   status footer. Purely informational — it does not affect the returned
 #'   object. Use `verbose = FALSE` or wrap the call in [suppressMessages()] to
 #'   silence it.
+#' @param annotations Optional. An annotations table in the `annotations-v1`
+#'   schema (a data frame, or anything `x` accepts), e.g. the repo's
+#'   `*-annotations-v1` table. Its active `qc_waiver` annotations mark the
+#'   issues they match as acknowledged; see **QC waivers** below. Requires a
+#'   `row_uuid` column in the data: `qc_run()` stops with an error if there
+#'   is none (L1 and staging files, Reef Life Survey).
 #'
 #' @return A [qc_issues] tibble: one row per detected problem across all
 #'   applicable checks (zero rows if the data is clean), with the producing
@@ -39,8 +45,8 @@
 #'   — `table_id`, `n_rows` (rows validated), `checks_run` (which checks
 #'   executed), `checks_skipped` (checks not applicable to the input),
 #'   `columns` (the columns validated), and `status` (the worst severity
-#'   present: `"fail"` > `"warn"` > `"pass"`). See [qc_issues] for the full
-#'   column description.
+#'   among open issues: `"fail"` > `"warn"` > `"pass"`). See [qc_issues] for
+#'   the full column description.
 #'
 #' @details
 #' **Metadata-driven dispatch:** Tests are not hard-coded to table types.
@@ -81,6 +87,27 @@
 #' rather than merely silent. A run where no checks applied reports
 #' `NOT CHECKED` instead of a pass.
 #'
+#' **QC waivers:** with `annotations`, each issue is matched against the
+#' active annotations whose type acknowledges QC (`qc_waiver`). A matched
+#' issue keeps its `severity`, gets the waiver's `annotation_id`, and no
+#' longer counts toward `status`.
+#' \itemize{
+#'   \item A row-level issue matches through its `row_uuid`: the waiver's
+#'     selector must resolve to that row (see
+#'     [utl_mg_resolve_annotations()]), so a row, sample-event or other
+#'     multi-key waiver all work.
+#'   \item An aggregation issue (one per group, `row = NA`) matches when every
+#'     key of the waiver's selector appears in the issue's `group_selector`
+#'     with the same value. A `sample_event_id` + `table_id` waiver therefore
+#'     acknowledges every failing group in that event.
+#'   \item In both cases a waiver that sets `column_name` or `rule_id` only
+#'     matches issues with that `column` or `rule_id`.
+#'   \item Any other issue with `row = NA` (a missing column, say) cannot be
+#'     waived.
+#' }
+#' When several waivers match one issue, the first in `annotations` is
+#' recorded.
+#'
 #' **Arrow support:** Arrow Datasets and Tables are collected into memory via
 #' [dplyr::collect()] before testing. This requires the `arrow` package.
 #'
@@ -105,7 +132,14 @@
 #'
 #' # Validate only the columns present, ignoring the rest of the table
 #' # result <- qc_run(df, table_id = "sav_cover_v1", partial = TRUE)
-qc_run <- function(x, table_id, sheet = 1L, partial = FALSE, verbose = TRUE) {
+qc_run <- function(
+  x,
+  table_id,
+  sheet = 1L,
+  partial = FALSE,
+  verbose = TRUE,
+  annotations = NULL
+) {
   # --- Input validation -------------------------------------------------------
   if (!is.character(table_id) || length(table_id) != 1) {
     stop("`table_id` must be a single character string.")
@@ -120,12 +154,57 @@ qc_run <- function(x, table_id, sheet = 1L, partial = FALSE, verbose = TRUE) {
   # --- Ingest: resolve x to a data frame -------------------------------------
   data <- .qc_ingest(x, sheet = sheet)
 
+  # Waivers are matched through row_uuid, so without one there is no way to
+  # tell which issues they cover. Erroring is deliberate: quietly matching only
+  # the selectors that avoid row_uuid would acknowledge some waived issues and
+  # not others, with nothing in the result to say which.
+  if (!is.null(annotations)) {
+    annotations <- .qc_ingest(annotations)
+    .check_annotations_arg(
+      annotations,
+      c(
+        "annotation_id",
+        "selector",
+        "column_name",
+        "annotation_type",
+        "rule_id",
+        "status"
+      )
+    )
+    if (!"row_uuid" %in% colnames(data)) {
+      stop(
+        "`annotations` needs a `row_uuid` column in the data, and the data ",
+        "for table '",
+        table_id,
+        "' has none. QC waivers can only be applied to L2 data.",
+        call. = FALSE
+      )
+    }
+  }
+
   # --- Dispatch ---------------------------------------------------------------
   result <- .qc_dispatch(
     data,
     table_id = table_id,
     scope = if (partial) "column" else "table"
   )
+
+  # --- Tie issues to rows -----------------------------------------------------
+  # Done here, on the same `data` the checks just ran on, so `row` is still
+  # valid. Everything downstream uses `row_uuid`, which survives sorting and
+  # filtering where a row number does not.
+  result$row_uuid <- .qc_issue_row_uuids(result$row, data)
+
+  # --- QC waivers -------------------------------------------------------------
+  if (!is.null(annotations)) {
+    result$annotation_id <- .qc_match_waivers(
+      result,
+      annotations,
+      data,
+      table_id
+    )
+    attr(result, "status") <- .qc_status(result)
+  }
 
   # --- Report -----------------------------------------------------------------
   # Derived from `result`, so this single call site covers every way
@@ -421,4 +500,115 @@ qc_run <- function(x, table_id, sheet = 1L, partial = FALSE, verbose = TRUE) {
     stale_registries = stale_registries,
     rules_schema = rules_schema
   )
+}
+
+# ---------------------------------------------------------------------------
+# Internal: QC waivers
+# ---------------------------------------------------------------------------
+
+# `data$row_uuid[row]` for each issue: NA where `row` is NA, out of range, or
+# `data` has no row_uuid column.
+.qc_issue_row_uuids <- function(row, data) {
+  out <- rep(NA_character_, length(row))
+  if (!"row_uuid" %in% colnames(data) || length(row) == 0L) {
+    return(out)
+  }
+  ok <- !is.na(row) & row >= 1L & row <= nrow(data)
+  out[ok] <- as.character(data$row_uuid[row[ok]])
+  out
+}
+
+# For each issue, the annotation_id of the first active waiver in
+# `annotations` that matches it, or NA. See qc_run()'s "QC waivers" section
+# for the matching rules.
+.qc_match_waivers <- function(issues, annotations, data, table_id) {
+  out <- rep(NA_character_, nrow(issues))
+  if (nrow(issues) == 0L) {
+    return(out)
+  }
+
+  # Which types acknowledge QC is the type table's call, not a hard-coded
+  # "qc_waiver", so a future acknowledging type needs no change here.
+  types <- .annotation_types()
+  ack_types <- types$annotation_type[types$acknowledges_qc]
+  waivers <- annotations[
+    annotations$annotation_type %in%
+      ack_types &
+      (is.na(annotations$status) | annotations$status != "retracted"),
+    ,
+    drop = FALSE
+  ]
+  if (nrow(waivers) == 0L) {
+    return(out)
+  }
+  waiver_id <- as.character(waivers$annotation_id)
+  waiver_col <- as.character(waivers$column_name)
+  waiver_rule <- as.character(waivers$rule_id)
+  issue_col <- as.character(issues$column)
+  issue_rule <- as.character(issues$rule_id)
+
+  # An unset column_name / rule_id on the waiver matches anything; a set one
+  # must equal the issue's. Vectorized over paired waiver/issue indices.
+  narrows_ok <- function(w, i) {
+    col_ok <- is.na(waiver_col[w]) |
+      (!is.na(issue_col[i]) & waiver_col[w] == issue_col[i])
+    rule_ok <- is.na(waiver_rule[w]) |
+      (!is.na(issue_rule[i]) & waiver_rule[w] == issue_rule[i])
+    col_ok & rule_ok
+  }
+
+  # --- Row-level issues: through row_uuid ------------------------------------
+  row_issues <- which(!is.na(issues$row_uuid))
+  if (length(row_issues) > 0L) {
+    resolved <- utl_mg_resolve_annotations(waivers, data, table_id = table_id)
+    if (nrow(resolved) > 0L) {
+      hits <- dplyr::inner_join(
+        tibble::tibble(
+          .issue = row_issues,
+          row_uuid = issues$row_uuid[row_issues]
+        ),
+        tibble::tibble(
+          .waiver = match(resolved$annotation_id, waiver_id),
+          row_uuid = resolved$row_uuid
+        ),
+        by = "row_uuid",
+        na_matches = "never",
+        relationship = "many-to-many"
+      )
+      hits <- hits[narrows_ok(hits$.waiver, hits$.issue), , drop = FALSE]
+      if (nrow(hits) > 0L) {
+        # The first waiver in `annotations` order wins.
+        first <- tapply(hits$.waiver, hits$.issue, min)
+        out[as.integer(names(first))] <- waiver_id[first]
+      }
+    }
+  }
+
+  # --- Aggregation issues: waiver selector is a subset of group_selector -----
+  group_issues <- which(is.na(out) & !is.na(issues$group_selector))
+  if (length(group_issues) > 0L) {
+    # Unparseable selectors are skipped here; utl_mg_resolve_annotations()
+    # warns about them and qc_check_annotations() reports them.
+    w_keys <- lapply(as.character(waivers$selector), .selector_try_parse)
+    for (i in group_issues) {
+      g <- .selector_try_parse(issues$group_selector[[i]])
+      if (is.null(g)) {
+        next
+      }
+      for (w in seq_along(w_keys)) {
+        k <- w_keys[[w]]
+        if (
+          !is.null(k) &&
+            all(names(k) %in% names(g)) &&
+            all(g[names(k)] == k) &&
+            narrows_ok(w, i)
+        ) {
+          out[[i]] <- waiver_id[[w]]
+          break
+        }
+      }
+    }
+  }
+
+  out
 }

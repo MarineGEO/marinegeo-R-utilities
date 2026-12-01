@@ -61,3 +61,15 @@ test_that("status attribute reflects the bound rows", {
   x <- new_qc_issues(rows, table_id = "demo", n_rows = 5L)
   expect_equal(attr(x, "status"), "fail")
 })
+
+test_that(".qc_status ignores acknowledged issues", {
+  rows <- dplyr::bind_rows(
+    .qc_issue("c", "fail", "i", annotation_id = "a1"),
+    .qc_issue("c", "warn", "i")
+  )
+  expect_equal(.qc_status(rows), "warn")
+  expect_equal(.qc_status(rows[1, ]), "pass")
+  x <- new_qc_issues(rows, table_id = "demo", n_rows = 2L)
+  expect_equal(attr(x, "status"), "warn")
+  expect_equal(nrow(x), 2L) # acknowledged issues stay in the table
+})

@@ -1128,3 +1128,388 @@ test_that("in column scope a scoped rule is skipped by its resolved name", {
   )
   expect_equal(nrow(result[result$check == "qc_check_numeric_ranges", ]), 0L)
 })
+
+# ---------------------------------------------------------------------------
+# row_uuid and QC waivers (annotations =)
+# ---------------------------------------------------------------------------
+
+# An L2-shaped version of the mock table. Row u2 fails twice: its site_name is
+# not in the vocabulary and its cover is out of range (rule_id "cover"). Row
+# u3 only fails the range.
+waiver_df <- data.frame(
+  table_id = "test_table_v1",
+  row_uuid = c("u1", "u2", "u3"),
+  sample_event_id = c("E1", "E1", "E2"),
+  site_name = c("Site A", "NOT_VALID", "Site B"),
+  survey_date = as.Date(c("2024-06-01", "2024-06-02", "2024-06-03")),
+  cover = c(20.5, 150, 150),
+  stringsAsFactors = FALSE
+)
+
+local_waiver_metadata <- function(env = parent.frame()) {
+  local_mocked_bindings(
+    marinegeo_metadata = make_mock_metadata(num_ranges = mock_num_ranges),
+    .package = "marinegeo.utils",
+    .env = env
+  )
+}
+
+waiver <- function(keys, table_id = NULL, ...) {
+  utl_mg_new_annotation(
+    keys,
+    annotation_type = "qc_waiver",
+    comment = "Known; cannot be fixed.",
+    author = "Test",
+    table_id = table_id,
+    ...
+  )
+}
+
+# The issues of one check on one row, by row_uuid.
+issues_at <- function(result, check, uuid) {
+  result[result$check == check & result$row_uuid %in% uuid, , drop = FALSE]
+}
+
+test_that("issues carry data$row_uuid[row], and NA where row is NA", {
+  local_waiver_metadata()
+  result <- qc_run(waiver_df, table_id = "test_table_v1", verbose = FALSE)
+
+  expect_qc_issues(result)
+  has_row <- !is.na(result$row)
+  expect_true(any(has_row))
+  expect_true(any(!has_row)) # the extra columns are table-level issues
+  expect_equal(
+    result$row_uuid[has_row],
+    waiver_df$row_uuid[result$row[has_row]]
+  )
+  expect_true(all(is.na(result$row_uuid[!has_row])))
+  expect_true(all(is.na(result$annotation_id)))
+})
+
+test_that("row_uuid is NA throughout when the data has none", {
+  local_waiver_metadata()
+  df <- waiver_df[, setdiff(names(waiver_df), "row_uuid")]
+  result <- qc_run(df, table_id = "test_table_v1", verbose = FALSE)
+
+  expect_true(any(!is.na(result$row)))
+  expect_true(all(is.na(result$row_uuid)))
+})
+
+test_that("annotations = errors, naming the table, when data has no row_uuid", {
+  local_waiver_metadata()
+  df <- waiver_df[, setdiff(names(waiver_df), "row_uuid")]
+  ann <- waiver(list(sample_event_id = "E1"))
+
+  expect_error(
+    qc_run(df, table_id = "test_table_v1", annotations = ann, verbose = FALSE),
+    "row_uuid.*test_table_v1"
+  )
+  # Without annotations the same data still runs.
+  expect_no_error(qc_run(df, table_id = "test_table_v1", verbose = FALSE))
+})
+
+test_that("annotations must carry the annotations-v1 columns", {
+  local_waiver_metadata()
+  expect_error(
+    qc_run(
+      waiver_df,
+      table_id = "test_table_v1",
+      annotations = data.frame(selector = "a=b"),
+      verbose = FALSE
+    ),
+    "missing column"
+  )
+})
+
+test_that("a row waiver acknowledges every issue on that row and fixes status", {
+  local_waiver_metadata()
+  before <- qc_run(waiver_df, table_id = "test_table_v1", verbose = FALSE)
+  expect_equal(attr(before, "status"), "fail")
+
+  ann <- waiver(list(row_uuid = "u2"), table_id = "test_table_v1")
+  after <- qc_run(
+    waiver_df,
+    table_id = "test_table_v1",
+    annotations = ann,
+    verbose = FALSE
+  )
+
+  on_u2 <- after$row_uuid %in% "u2"
+  expect_true(sum(on_u2) >= 2L)
+  expect_true(all(after$annotation_id[on_u2] == ann$annotation_id))
+  expect_true(all(is.na(after$annotation_id[!on_u2])))
+  # Severity is kept; u3 is still failing, so the status is too.
+  expect_identical(after$severity, before$severity)
+  expect_equal(attr(after, "status"), "fail")
+})
+
+test_that("waiving every row leaves only the table-level issues counting", {
+  local_waiver_metadata()
+  ann <- waiver(list(table_id = "test_table_v1"))
+  result <- qc_run(
+    waiver_df,
+    table_id = "test_table_v1",
+    annotations = ann,
+    verbose = FALSE
+  )
+
+  row_level <- !is.na(result$row)
+  expect_true(all(!is.na(result$annotation_id[row_level])))
+  # The row-level failures no longer count...
+  expect_equal(.qc_status(result[row_level, ]), "pass")
+  # ...but the table-level ones (the unexpected L2 columns) cannot be waived,
+  # so they alone decide the status.
+  expect_true(any(!row_level))
+  expect_true(all(is.na(result$annotation_id[!row_level])))
+  expect_equal(attr(result, "status"), .qc_status(result[!row_level, ]))
+})
+
+test_that("a sample-event waiver acknowledges only that event's rows", {
+  local_waiver_metadata()
+  ann <- waiver(list(sample_event_id = "E2", table_id = "test_table_v1"))
+  result <- qc_run(
+    waiver_df,
+    table_id = "test_table_v1",
+    annotations = ann,
+    verbose = FALSE
+  )
+
+  expect_true(all(!is.na(result$annotation_id[result$row_uuid %in% "u3"])))
+  expect_true(all(is.na(result$annotation_id[result$row_uuid %in% "u2"])))
+})
+
+test_that("rule_id on a waiver leaves another rule's issue on the row open", {
+  local_waiver_metadata()
+  ann <- waiver(
+    list(row_uuid = "u2"),
+    table_id = "test_table_v1",
+    rule_id = "cover"
+  )
+  result <- qc_run(
+    waiver_df,
+    table_id = "test_table_v1",
+    annotations = ann,
+    verbose = FALSE
+  )
+
+  range <- issues_at(result, "qc_check_numeric_ranges", "u2")
+  vocab <- issues_at(result, "qc_check_categorical_values", "u2")
+  expect_equal(nrow(range), 1L)
+  expect_equal(nrow(vocab), 1L)
+  expect_equal(range$annotation_id, ann$annotation_id)
+  expect_true(is.na(vocab$annotation_id))
+})
+
+test_that("column_name on a waiver narrows it to that column", {
+  local_waiver_metadata()
+  ann <- waiver(
+    list(row_uuid = "u2"),
+    table_id = "test_table_v1",
+    column_name = "site_name"
+  )
+  result <- qc_run(
+    waiver_df,
+    table_id = "test_table_v1",
+    annotations = ann,
+    verbose = FALSE
+  )
+
+  range <- issues_at(result, "qc_check_numeric_ranges", "u2")
+  vocab <- issues_at(result, "qc_check_categorical_values", "u2")
+  expect_true(is.na(range$annotation_id))
+  expect_equal(vocab$annotation_id, ann$annotation_id)
+})
+
+test_that("retracted waivers and other annotation types acknowledge nothing", {
+  local_waiver_metadata()
+  ann <- rbind(
+    waiver(
+      list(row_uuid = "u2"),
+      table_id = "test_table_v1",
+      status = "retracted"
+    ),
+    utl_mg_new_annotation(
+      list(row_uuid = "u3"),
+      table_id = "test_table_v1",
+      annotation_type = "data_note",
+      comment = "Note.",
+      author = "Test"
+    )
+  )
+  result <- qc_run(
+    waiver_df,
+    table_id = "test_table_v1",
+    annotations = ann,
+    verbose = FALSE
+  )
+
+  expect_true(all(is.na(result$annotation_id)))
+  expect_equal(attr(result, "status"), "fail")
+})
+
+test_that("a waiver for another table does not match", {
+  local_waiver_metadata()
+  ann <- waiver(list(row_uuid = "u2"), table_id = "some-other-table-v1")
+  result <- qc_run(
+    waiver_df,
+    table_id = "test_table_v1",
+    annotations = ann,
+    verbose = FALSE
+  )
+
+  expect_true(all(is.na(result$annotation_id)))
+})
+
+test_that("when several waivers match, the first in annotations is recorded", {
+  local_waiver_metadata()
+  ann <- rbind(
+    waiver(list(sample_event_id = "E1")),
+    waiver(list(row_uuid = "u2"), table_id = "test_table_v1")
+  )
+  result <- qc_run(
+    waiver_df,
+    table_id = "test_table_v1",
+    annotations = ann,
+    verbose = FALSE
+  )
+
+  expect_true(all(
+    result$annotation_id[result$row_uuid %in% "u2"] == ann$annotation_id[[1]]
+  ))
+})
+
+test_that("shuffling data before qc_run() acknowledges the same issues", {
+  local_waiver_metadata()
+  ann <- waiver(list(row_uuid = "u2"), table_id = "test_table_v1")
+  run <- function(df) {
+    r <- qc_run(
+      df,
+      table_id = "test_table_v1",
+      annotations = ann,
+      verbose = FALSE
+    )
+    r <- r[
+      !is.na(r$row_uuid),
+      c("check", "row_uuid", "column", "annotation_id")
+    ]
+    r[order(r$check, r$row_uuid, r$column), ]
+  }
+
+  shuffled <- waiver_df[c(3, 1, 2), ]
+  rownames(shuffled) <- NULL
+  expect_equal(run(shuffled), run(waiver_df), ignore_attr = TRUE)
+})
+
+test_that("the console report counts acknowledged issues", {
+  local_waiver_metadata()
+  ann <- waiver(
+    list(row_uuid = "u2"),
+    table_id = "test_table_v1",
+    rule_id = "cover"
+  )
+  result <- qc_run(
+    waiver_df,
+    table_id = "test_table_v1",
+    annotations = ann,
+    verbose = FALSE
+  )
+  lines <- .qc_report_lines(result)
+
+  expect_true(any(grepl(
+    "FAIL  qc_check_numeric_ranges \\(2 issues, 1 acknowledged\\)",
+    lines
+  )))
+  expect_match(lines[[length(lines)]], ", 1 acknowledged")
+})
+
+# --- Aggregation waivers ---------------------------------------------------
+
+agg_waiver_df <- cbind(
+  table_id = "fouling-cover-v1",
+  row_uuid = paste0("p", seq_len(nrow(agg_panel_df))),
+  agg_panel_df,
+  stringsAsFactors = FALSE
+)
+
+agg_group_selector <- paste0(
+  "deployment_period=3-month;panel_id=P2;",
+  "sample_event_id=USA-XYZ_SITE-001_2025;table_id=fouling-cover-v1"
+)
+
+agg_issue <- function(result) {
+  result[result$check == "qc_check_aggregation", , drop = FALSE]
+}
+
+test_that("aggregation issues carry a group_selector and no row_uuid", {
+  result <- qc_run(
+    agg_waiver_df,
+    table_id = "fouling-cover-v1",
+    verbose = FALSE
+  )
+  agg <- agg_issue(result)
+
+  expect_equal(nrow(agg), 1L)
+  expect_equal(agg$group_selector, agg_group_selector)
+  expect_true(is.na(agg$row_uuid))
+  expect_true(all(is.na(result$group_selector[
+    result$check != "qc_check_aggregation"
+  ])))
+})
+
+test_that("a sample-event waiver acknowledges the group failure", {
+  ann <- waiver(
+    list(sample_event_id = "USA-XYZ_SITE-001_2025"),
+    table_id = "fouling-cover-v1"
+  )
+  result <- qc_run(
+    agg_waiver_df,
+    table_id = "fouling-cover-v1",
+    annotations = ann,
+    verbose = FALSE
+  )
+
+  expect_equal(agg_issue(result)$annotation_id, ann$annotation_id)
+})
+
+test_that("an aggregation waiver for another event or rule does not match", {
+  other_event <- waiver(
+    list(sample_event_id = "USA-XYZ_SITE-001_2024"),
+    table_id = "fouling-cover-v1"
+  )
+  other_rule <- waiver(
+    list(sample_event_id = "USA-XYZ_SITE-001_2025"),
+    table_id = "fouling-cover-v1",
+    rule_id = "some_rule"
+  )
+  other_table <- waiver(
+    list(sample_event_id = "USA-XYZ_SITE-001_2025"),
+    table_id = "fouling-biomass-v1"
+  )
+  extra_key <- waiver(list(
+    sample_event_id = "USA-XYZ_SITE-001_2025",
+    panel_id = "P1"
+  ))
+
+  for (ann in list(other_event, other_rule, other_table, extra_key)) {
+    result <- qc_run(
+      agg_waiver_df,
+      table_id = "fouling-cover-v1",
+      annotations = ann,
+      verbose = FALSE
+    )
+    expect_true(is.na(agg_issue(result)$annotation_id))
+    expect_equal(attr(result, "status"), "fail")
+  }
+})
+
+test_that("a group waiver on the exact group key acknowledges it", {
+  ann <- waiver(utl_mg_parse_selector(agg_group_selector))
+  result <- qc_run(
+    agg_waiver_df,
+    table_id = "fouling-cover-v1",
+    annotations = ann,
+    verbose = FALSE
+  )
+
+  expect_equal(agg_issue(result)$annotation_id, ann$annotation_id)
+})
