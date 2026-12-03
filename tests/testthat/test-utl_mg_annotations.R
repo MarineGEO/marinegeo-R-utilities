@@ -189,7 +189,7 @@ test_that("the type vocabulary agrees with controlled_vocabularies", {
 
 test_that("the column order agrees with database_structure", {
   ds <- .mg_get_registry_table("database_structure")
-  ids <- unique(ds$table_id[grepl("-annotations-v1$", ds$table_id)])
+  ids <- unique(ds$table_id[grepl("-annotations$", ds$table_id)])
   expect_gt(length(ids), 0L)
   for (tid in ids) {
     expect_identical(

@@ -32,9 +32,9 @@
 #'   status footer. Purely informational — it does not affect the returned
 #'   object. Use `verbose = FALSE` or wrap the call in [suppressMessages()] to
 #'   silence it.
-#' @param annotations Optional. An annotations table in the `annotations-v1`
+#' @param annotations Optional. An annotations table in the annotations
 #'   schema (a data frame, or anything `x` accepts), e.g. the repo's
-#'   `*-annotations-v1` table. Its active `qc_waiver` annotations mark the
+#'   `<habitat>-annotations` table. Its active `qc_waiver` annotations mark the
 #'   issues they match as acknowledged; see **QC waivers** below. Requires a
 #'   `row_uuid` column in the data: `qc_run()` stops with an error if there
 #'   is none (L1 and staging files, Reef Life Survey).

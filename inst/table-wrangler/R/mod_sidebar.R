@@ -84,6 +84,7 @@ qc_flag_UI <- function(id) {
     uiOutput(ns("table_level_warnings")), # table-scoped test alerts
     uiOutput(ns("select_flag")),
     uiOutput(ns("hide_warn_toggle")), # hide-warns checkbox
+    uiOutput(ns("acknowledged_note")), # issues waived by annotations
     uiOutput(ns("details_button"))
   )
 }
@@ -107,10 +108,15 @@ qc_flag_server <- function(id, input_list) {
 
       STRUCTURAL_TESTS <- c("qc_check_columns", "qc_check_data_types")
 
-      utl_run_all_qc <- function(df, output_table) {
+      utl_run_all_qc <- function(df, output_table, annotations = NULL) {
         # Returns a qc_issues tibble: one row per problem, with columns
         # check / severity / row / column / col_index / value / issue.
-        marinegeo.utils::qc_run(df, output_table)
+        # With annotations, issues covered by a qc_waiver carry its
+        # annotation_id and are shown as acknowledged.
+        if (!"row_uuid" %in% names(df)) {
+          annotations <- NULL
+        }
+        marinegeo.utils::qc_run(df, output_table, annotations = annotations)
       }
 
       # The empty flag table: no row carries a flag. Used both when new data
@@ -123,18 +129,23 @@ qc_flag_server <- function(id, input_list) {
         )
       }
 
-      observeEvent(input_list$out_df, {
+      # Reruns when the data changes, and when the annotations do
+      # (a new or retracted waiver changes which issues are acknowledged).
+      observeEvent(list(input_list$out_df, input_list$annotations), {
         # Reset the flag dataframe
         input_list$flag_df <- empty_flag_df()
 
         if (is.null(input_list$out_df) || nrow(input_list$out_df) == 0) {
           qc_flags_list(NULL)
+          input_list$qc_issues <- NULL
           input_list$agg_failures <- NULL
         } else {
           qc_flags_list(utl_run_all_qc(
             input_list$out_df,
-            input_list$output_table_id
+            input_list$output_table_id,
+            input_list$annotations
           ))
+          input_list$qc_issues <- qc_flags_list()
           # The same grouped result the Sample Event Summary tab renders. Held
           # on input_list so the sidebar count and that table can never disagree.
           input_list$agg_failures <- marinegeo.utils::qc_aggregation_failures(
@@ -160,6 +171,9 @@ qc_flag_server <- function(id, input_list) {
         flag_table <- failures_to_flag_table(qc_flags_list())
         if (isTRUE(input$hide_warns)) {
           flag_table <- flag_table %>% filter(color_id != 2L)
+        }
+        if (isTRUE(input$hide_acknowledged)) {
+          flag_table <- flag_table %>% filter(color_id != 3L)
         }
         flag_table
       })
@@ -218,11 +232,18 @@ qc_flag_server <- function(id, input_list) {
       }
 
       failures_to_flag_table <- function(issues) {
-        # severity is always present on issue rows, so color directly.
+        # severity is always present on issue rows, so color directly. An
+        # issue acknowledged by a QC waiver (non-NA annotation_id) gets its own
+        # color, 3; per row the lowest id wins, so an open issue on the same
+        # row still shows.
         issues %>%
           filter(!check %in% STRUCTURAL_TESTS, !is.na(row)) %>%
           mutate(
-            color_id = dplyr::if_else(severity == "warn", 2L, 1L),
+            color_id = dplyr::case_when(
+              !is.na(annotation_id) ~ 3L,
+              severity == "warn" ~ 2L,
+              TRUE ~ 1L
+            ),
             test_name = check,
             row_num = as.integer(row)
           ) %>%
@@ -279,6 +300,37 @@ qc_flag_server <- function(id, input_list) {
           session$ns("hide_warns"),
           "Hide warning-level flags",
           value = isTRUE(isolate(input$hide_warns))
+        )
+      })
+
+      # Shown only when waivers acknowledged at least one row-level issue.
+      output$acknowledged_note <- renderUI({
+        req(qc_flags_list())
+        issues <- qc_flags_list()
+        n_ack <- sum(!is.na(issues$annotation_id))
+        if (n_ack == 0) {
+          return(NULL)
+        }
+        has_ack_rows <- any(!is.na(issues$annotation_id) & !is.na(issues$row))
+        tagList(
+          div(
+            class = "small text-muted",
+            style = "margin-bottom: 4px;",
+            paste0(
+              n_ack,
+              " QC issue",
+              if (n_ack == 1) "" else "s",
+              " acknowledged by QC waivers (gray rows); they no longer ",
+              "count toward the QC status."
+            )
+          ),
+          if (has_ack_rows) {
+            checkboxInput(
+              session$ns("hide_acknowledged"),
+              "Hide acknowledged flags",
+              value = isTRUE(isolate(input$hide_acknowledged))
+            )
+          }
         )
       })
 
@@ -415,12 +467,17 @@ qc_flag_server <- function(id, input_list) {
         # A large file can fail many groups at once and the sidebar is narrow.
         MAX_BULLETS <- 10L
 
+        # Acknowledged issues (non-NA annotation_id) don't set the color: a
+        # check whose issues are all waived drops to a neutral alert.
         alert_box <- function(chk, sub, body) {
+          open <- is.na(sub$annotation_id)
           tags$div(
-            class = if (any(sub$severity == "fail", na.rm = TRUE)) {
+            class = if (any(sub$severity[open] == "fail", na.rm = TRUE)) {
               "alert alert-danger"
-            } else {
+            } else if (any(open)) {
               "alert alert-warning"
+            } else {
+              "alert alert-secondary"
             },
             style = "font-size: 0.85em; padding: 6px 10px; margin-bottom: 4px;",
             tags$strong(dplyr::coalesce(
@@ -441,6 +498,11 @@ qc_flag_server <- function(id, input_list) {
               NULL
             }
 
+            n_ack <- sum(!is.na(sub$annotation_id))
+            ack_text <- if (n_ack > 0) {
+              paste0(" (", n_ack, " acknowledged by QC waivers)")
+            }
+
             # Falling through to the bullets when the summary is unavailable
             # keeps the finding visible rather than dropping it.
             if (!is.null(summary)) {
@@ -449,7 +511,7 @@ qc_flag_server <- function(id, input_list) {
                 sub,
                 tags$div(
                   style = "margin-top: 4px;",
-                  agg_summary_text(summary)
+                  paste0(agg_summary_text(summary), ack_text)
                 )
               ))
             }

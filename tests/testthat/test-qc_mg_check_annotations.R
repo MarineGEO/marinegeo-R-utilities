@@ -1,4 +1,4 @@
-.ann_tid <- "oyster-monitoring-annotations-v1"
+.ann_tid <- "oyster-annotations"
 
 .ann_tables <- list(
   "oyster-count-monitoring-v1" = data.frame(
@@ -211,7 +211,7 @@ test_that("several problems on several rows are all reported", {
 
 test_that("bad arguments error", {
   a <- .ann(list(sample_event_id = "E1"))
-  expect_error(qc_check_annotations(a, "no-such-annotations-v1"), "not defined")
+  expect_error(qc_check_annotations(a, "no-such-annotations"), "not defined")
   expect_error(qc_check_annotations(a[, 1:3], .ann_tid), "missing column")
   expect_error(
     qc_check_annotations(a, .ann_tid, tables = .ann_tables[[1]]),
@@ -229,7 +229,7 @@ test_that("every registered annotations table shares a protocol with its L2 tabl
   # Monitoring" vs database_structure's "Fouling Community Monitoring") leaves
   # no legal keys, and every selector fails.
   ds <- .mg_get_registry_table("database_structure")
-  ids <- unique(ds$table_id[grepl("-annotations-v1$", ds$table_id)])
+  ids <- unique(ds$table_id[grepl("-annotations$", ds$table_id)])
   expect_gt(length(ids), 0L)
   for (tid in ids) {
     expect_true(

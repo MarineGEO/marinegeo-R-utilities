@@ -1,10 +1,11 @@
 # ---------------------------------------------------------------------------
 # Annotations: a sidecar table of notes about L2 data.
 #
-# Each L2 repo holds `L2-data/annotations-v1/<partner_code>_annotations.csv`,
-# registered per repo (e.g. `oyster-monitoring-annotations-v1`). An annotation
-# points at L2 rows through a `selector`: a canonical `col=value;col=value`
-# string, keys sorted and AND-joined. A selector can name one row
+# Each L2 repo holds
+# `L2-data/<habitat>-annotations/<partner_code>_annotations.csv`, registered
+# per repo (e.g. `oyster-annotations`). An annotation points at L2 rows
+# through a `selector`: a canonical `col=value;col=value` string, keys sorted
+# and AND-joined. A selector can name one row
 # (`row_uuid` + `table_id`), a whole sample event, or any combination of
 # columns. A selector without a `table_id` key applies to every table that has
 # all of its keys.
@@ -14,8 +15,8 @@
 # R/qc_mg_check_annotations.R.
 # ---------------------------------------------------------------------------
 
-# Column order of the annotations-v1 schema. Must agree with the
-# `*-annotations-v1` rows of `database_structure` in marinegeo-metadata.
+# Column order of the annotations schema. Must agree with the
+# `*-annotations` rows of `database_structure` in marinegeo-metadata.
 .annotation_columns <- c(
   "annotation_id",
   "selector",
@@ -269,9 +270,9 @@ utl_mg_parse_selector <- function(selector) {
 #' Create an annotation
 #'
 #' @description
-#' Builds one validated annotation as a one-row tibble in the `annotations-v1`
+#' Builds one validated annotation as a one-row tibble in the annotations
 #' column order, ready to append to a partner's
-#' `L2-data/annotations-v1/<partner_code>_annotations.csv`.
+#' `L2-data/<habitat>-annotations/<partner_code>_annotations.csv`.
 #'
 #' @param keys A named list or vector of selector keys, e.g.
 #'   `list(sample_event_id = "USA-CHC_BCO-001_2026")`. See
@@ -440,7 +441,7 @@ utl_mg_new_annotation <- function(
 #'
 #' @param annotations A data frame of annotations with at least
 #'   `annotation_id`, `selector`, `column_name` and `status` (for example, the
-#'   rows of an `*-annotations-v1` table, or [utl_mg_new_annotation()]
+#'   rows of a `<habitat>-annotations` table, or [utl_mg_new_annotation()]
 #'   output).
 #' @param data One L2 table as a data frame.
 #' @param table_id The table's id, reported in the result. Defaults to the

@@ -1208,7 +1208,7 @@ test_that("annotations = errors, naming the table, when data has no row_uuid", {
   expect_no_error(qc_run(df, table_id = "test_table_v1", verbose = FALSE))
 })
 
-test_that("annotations must carry the annotations-v1 columns", {
+test_that("annotations must carry the annotations columns", {
   local_waiver_metadata()
   expect_error(
     qc_run(

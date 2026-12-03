@@ -7,11 +7,11 @@
 qc_check_annotations(annotations, table_id, tables = NULL)
 }
 \arguments{
-\item{annotations}{A data frame of annotations in the \code{annotations-v1}
+\item{annotations}{A data frame of annotations in the annotations
 schema (see \code{\link[=utl_mg_new_annotation]{utl_mg_new_annotation()}}).}
 
 \item{table_id}{The annotations table's own id, e.g.
-\code{"oyster-monitoring-annotations-v1"}. Its protocol in
+\code{"oyster-annotations"}. Its protocol in
 \code{database_structure} defines the legal selector keys: a key must be a
 column of at least one other table in that protocol.}
 
@@ -59,7 +59,7 @@ cannot: that each selector is well formed and names real columns, that a
 matches at least one row.
 
 Run \code{\link[=qc_run]{qc_run()}} on the annotations table too. Because the
-\verb{*-annotations-v1} tables are registered like any other table, it checks
+\verb{*-annotations} tables are registered like any other table, it checks
 the column set, the \code{annotation_type} and \code{status} vocabularies, missing
 values, and that \code{annotation_id} is unique. This function does not repeat
 those checks.
@@ -67,7 +67,7 @@ those checks.
 \examples{
 \dontrun{
 annotations <- db_arrow_marinegeo(
-  "oyster-monitoring-annotations-v1",
+  "oyster-annotations",
   return_type = "dataframe"
 )
 tables <- list(
@@ -78,7 +78,7 @@ tables <- list(
 )
 qc_check_annotations(
   annotations,
-  table_id = "oyster-monitoring-annotations-v1",
+  table_id = "oyster-annotations",
   tables = tables
 )
 }

@@ -51,9 +51,9 @@ A one-row tibble with columns \code{annotation_id} (a new random UUID),
 left blank are \code{NA}.
 }
 \description{
-Builds one validated annotation as a one-row tibble in the \code{annotations-v1}
+Builds one validated annotation as a one-row tibble in the annotations
 column order, ready to append to a partner's
-\verb{L2-data/annotations-v1/<partner_code>_annotations.csv}.
+\verb{L2-data/<habitat>-annotations/<partner_code>_annotations.csv}.
 }
 \examples{
 # A note on one row of one table

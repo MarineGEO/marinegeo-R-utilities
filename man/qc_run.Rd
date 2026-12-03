@@ -38,9 +38,9 @@ status footer. Purely informational — it does not affect the returned
 object. Use \code{verbose = FALSE} or wrap the call in \code{\link[=suppressMessages]{suppressMessages()}} to
 silence it.}
 
-\item{annotations}{Optional. An annotations table in the \code{annotations-v1}
+\item{annotations}{Optional. An annotations table in the annotations
 schema (a data frame, or anything \code{x} accepts), e.g. the repo's
-\verb{*-annotations-v1} table. Its active \code{qc_waiver} annotations mark the
+\verb{<habitat>-annotations} table. Its active \code{qc_waiver} annotations mark the
 issues they match as acknowledged; see \strong{QC waivers} below. Requires a
 \code{row_uuid} column in the data: \code{qc_run()} stops with an error if there
 is none (L1 and staging files, Reef Life Survey).}

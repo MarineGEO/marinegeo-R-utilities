@@ -8,15 +8,15 @@
 #' matches at least one row.
 #'
 #' Run [qc_run()] on the annotations table too. Because the
-#' `*-annotations-v1` tables are registered like any other table, it checks
+#' `*-annotations` tables are registered like any other table, it checks
 #' the column set, the `annotation_type` and `status` vocabularies, missing
 #' values, and that `annotation_id` is unique. This function does not repeat
 #' those checks.
 #'
-#' @param annotations A data frame of annotations in the `annotations-v1`
+#' @param annotations A data frame of annotations in the annotations
 #'   schema (see [utl_mg_new_annotation()]).
 #' @param table_id The annotations table's own id, e.g.
-#'   `"oyster-monitoring-annotations-v1"`. Its protocol in
+#'   `"oyster-annotations"`. Its protocol in
 #'   `database_structure` defines the legal selector keys: a key must be a
 #'   column of at least one other table in that protocol.
 #' @param tables Optional named list of L2 data frames, named by their
@@ -60,7 +60,7 @@
 #' @examples
 #' \dontrun{
 #' annotations <- db_arrow_marinegeo(
-#'   "oyster-monitoring-annotations-v1",
+#'   "oyster-annotations",
 #'   return_type = "dataframe"
 #' )
 #' tables <- list(
@@ -71,7 +71,7 @@
 #' )
 #' qc_check_annotations(
 #'   annotations,
-#'   table_id = "oyster-monitoring-annotations-v1",
+#'   table_id = "oyster-annotations",
 #'   tables = tables
 #' )
 #' }

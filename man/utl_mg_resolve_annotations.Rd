@@ -14,7 +14,7 @@ utl_mg_resolve_annotations(
 \arguments{
 \item{annotations}{A data frame of annotations with at least
 \code{annotation_id}, \code{selector}, \code{column_name} and \code{status} (for example, the
-rows of an \verb{*-annotations-v1} table, or \code{\link[=utl_mg_new_annotation]{utl_mg_new_annotation()}}
+rows of a \verb{<habitat>-annotations} table, or \code{\link[=utl_mg_new_annotation]{utl_mg_new_annotation()}}
 output).}
 
 \item{data}{One L2 table as a data frame.}

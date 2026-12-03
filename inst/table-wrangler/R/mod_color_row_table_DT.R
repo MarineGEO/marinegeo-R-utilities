@@ -10,39 +10,53 @@ DT_table_server <- function(id, input_list) {
     id,
     function(input, output, session) {
 
-      output$table <- renderDT({
+      # The table as displayed, and for each displayed row its row number in
+      # input_list$out_df. Filtering by flag drops rows, so a DT row index is
+      # only an out_df row number by way of `row_num`.
+      plot_data <- reactive({
 
         req(input_list$selected_flag)
 
-        if(input_list$selected_flag %in% c("all", "no_flags")){
+        df <- input_list$out_df
+        row_num <- seq_len(nrow(df))
 
-          plot_df <- input_list$out_df %>%
-            rownames_to_column("row_num") %>%
-            mutate(row_num = as.numeric(row_num)) %>%
-            left_join(input_list$flag_df, by = "row_num") %>%
-            select(-row_num, flag, everything())
+        df$flag <- input_list$flag_df$flag[
+          match(row_num, input_list$flag_df$row_num)
+        ]
 
-        } else {
+        # Tabs with annotations: a visible count of the active annotations
+        # matching each row, placed first so the marker is in view.
+        annotated <- input_list$annotated_rows
+        if (!is.null(annotated)) {
+          n <- annotated$n[match(row_num, annotated$row_num)]
+          df <- df %>%
+            mutate(annotations = dplyr::coalesce(as.integer(n), 0L)) %>%
+            relocate(annotations)
+        }
 
-          plot_df <- input_list$out_df %>%
-            rownames_to_column("row_num") %>%
-            mutate(row_num = as.numeric(row_num)) %>%
-            left_join(input_list$flag_df, by = "row_num") %>%
-            filter(!is.na(flag)) %>%
-            select(-row_num, flag, everything())
+        if (!input_list$selected_flag %in% c("all", "no_flags")) {
+          keep <- !is.na(df$flag)
+          df <- df[keep, , drop = FALSE]
+          row_num <- row_num[keep]
         }
 
         if (!is.null(input_list$display_col_order)) {
-          # ordered_data_cols <- c(
-          #   intersect(input_list$display_col_order, colnames(plot_df)),
-          #   setdiff(colnames(plot_df), c("flag", input_list$display_col_order))
-          # )
-          # plot_df <- plot_df %>% select(flag, all_of(ordered_data_cols))
-          plot_df <- plot_df %>% 
-            select(any_of(input_list$display_col_order), everything())
+          df <- df %>%
+            select(
+              any_of("annotations"),
+              any_of(input_list$display_col_order),
+              everything()
+            )
         }
 
-        plot_df %>%
+        list(df = df, row_num = row_num)
+      })
+
+      output$table <- renderDT({
+
+        plot_df <- plot_data()$df
+
+        table <- plot_df %>%
           DT::datatable(
             style = "default",
             selection = list(target = 'cell'),
@@ -53,39 +67,55 @@ DT_table_server <- function(id, input_list) {
           # Color rows based on flag
           DT::formatStyle("flag", target = 'row',
                           backgroundColor = DT::styleEqual(
-                            1:2,
-                            c("#f96161", "#fff3cd")
-                            #  fail       warn
+                            1:3,
+                            c("#f96161", "#fff3cd", "#e2e6ea")
+                            #  fail       warn     acknowledged
                           ))
 
+        if ("annotations" %in% names(plot_df)) {
+          table <- table %>%
+            DT::formatStyle(
+              "annotations",
+              backgroundColor = DT::styleInterval(0, c("transparent", "#cfe2ff")),
+              fontWeight = DT::styleInterval(0, c("normal", "bold")),
+              color = DT::styleInterval(0, c("#adb5bd", "#084298"))
+            )
+        }
+
+        table
       })
 
-      # Update `input_list` with the latest selected cells, including column names of selected cells
+      # Update `input_list` with the latest selected cells: the cell matrix,
+      # the column names, and the out_df row numbers of the selected rows.
       observeEvent(input$table_cells_selected, {
 
-        if(nrow(input$table_cells_selected) > 0){
-          column_indices <- unique(input$table_cells_selected[,2])
-          display_cols <- if (!is.null(input_list$display_col_order)) {
-            colnames(
-              input_list$out_df %>% 
-                select(any_of(input_list$display_col_order), everything())
-            )
-          } else {
-            colnames(input_list$out_df)
-          }
-          column_names <- display_cols[column_indices]
+        cells <- input$table_cells_selected
+        pd <- isolate(plot_data())
+
+        if (nrow(cells) > 0) {
+          # With row names shown, DT's column index j is the j-th column of
+          # the displayed data; its row index is a row of the displayed data.
+          column_names <- names(pd$df)[unique(cells[, 2])]
+          column_names <- setdiff(column_names, c("flag", "annotations"))
+          selected_rows <- pd$row_num[unique(cells[, 1])]
         } else {
           column_names <- NULL
+          selected_rows <- integer(0)
         }
 
         input_list$table_selections <- list(
 
           # A matrix
-          selected_cells = input$table_cells_selected,
+          selected_cells = cells,
           # A vector of column names from `df`
-          selected_columns = column_names
+          selected_columns = column_names,
+          # Row numbers in input_list$out_df
+          selected_rows = selected_rows
 
         )
+        if (length(selected_rows) > 0) {
+          input_list$last_selection_source <- "data"
+        }
 
       })
 
