@@ -29,7 +29,17 @@
   "status"
 )
 
-.annotation_statuses <- c("active", "retracted")
+# `pending` is an annotation written at L1, before the data is published. It
+# is reviewed at L2 and either promoted to `active` or deleted from the file.
+.annotation_statuses <- c("active", "pending", "retracted")
+
+# Which annotations are in force: `active` (or a blank status, read as
+# active), plus `pending` when `include_pending` is TRUE. Retracted
+# annotations never are.
+.annotation_is_live <- function(status, include_pending = FALSE) {
+  status <- as.character(status)
+  is.na(status) | status == "active" | (include_pending & status == "pending")
+}
 
 # Annotation type behavior, authored in code like the aggregation checks.
 #
@@ -291,7 +301,11 @@ utl_mg_parse_selector <- function(selector) {
 #' @param rule_id Optional, and only allowed on a `"qc_waiver"`: limits the
 #'   waiver to one QC rule (the `rule_id` of a [qc_issues] row).
 #' @param created_date Date the annotation was written. Defaults to today.
-#' @param status `"active"` (default) or `"retracted"`.
+#' @param status `"active"` (default), `"pending"` or `"retracted"`. A
+#'   `"pending"` annotation is one written at L1, before the data is
+#'   published; it is reviewed at L2 and either set to `"active"` or deleted.
+#'   A pending `qc_waiver` only acknowledges QC issues when [qc_run()] is
+#'   called with `include_pending_waivers = TRUE`.
 #'
 #' @return A one-row tibble with columns `annotation_id` (a new random UUID),
 #'   `selector`, `column_name`, `annotation_type`, `rule_id`, `comment`,
@@ -449,7 +463,8 @@ utl_mg_new_annotation <- function(
 #'   it is added with this value before matching, so a selector's `table_id`
 #'   key can still match; when it does have one, the two must agree.
 #' @param include_retracted If `FALSE` (default), annotations whose `status` is
-#'   `"retracted"` are ignored.
+#'   `"retracted"` are ignored. Annotations with status `"pending"` are always
+#'   resolved, so they can be shown alongside active ones.
 #'
 #' @return A tibble with one row per (annotation, matched row):
 #'   `annotation_id`, `table_id`, `row` (1-based row number in `data`),

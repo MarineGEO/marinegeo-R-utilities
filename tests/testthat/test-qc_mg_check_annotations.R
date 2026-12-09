@@ -177,6 +177,22 @@ test_that("retracted annotations are not reported as orphans", {
   expect_identical(nrow(out), 0L)
 })
 
+test_that("pending annotations are not reported as orphans", {
+  a <- .ann(
+    list(row_uuid = "not-published-yet"),
+    table_id = "oyster-count-monitoring-v1",
+    status = "pending"
+  )
+  out <- qc_check_annotations(a, .ann_tid, tables = .ann_tables)
+  expect_identical(nrow(out), 0L)
+})
+
+test_that("pending annotations still get the syntax checks", {
+  a <- .raw_ann("not a selector", status = "pending")
+  out <- qc_check_annotations(a, .ann_tid)
+  expect_true("malformed_selector" %in% out$issue)
+})
+
 test_that("column_name must be in a table the selector applies to", {
   a <- .ann(
     list(sample_event_id = "E1"),

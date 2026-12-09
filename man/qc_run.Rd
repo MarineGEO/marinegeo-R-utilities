@@ -10,7 +10,8 @@ qc_run(
   sheet = 1L,
   partial = FALSE,
   verbose = TRUE,
-  annotations = NULL
+  annotations = NULL,
+  include_pending_waivers = FALSE
 )
 }
 \arguments{
@@ -44,6 +45,12 @@ schema (a data frame, or anything \code{x} accepts), e.g. the repo's
 issues they match as acknowledged; see \strong{QC waivers} below. Requires a
 \code{row_uuid} column in the data: \code{qc_run()} stops with an error if there
 is none (L1 and staging files, Reef Life Survey).}
+
+\item{include_pending_waivers}{If \code{TRUE}, \code{qc_waiver} annotations with status
+\code{"pending"} (written at L1, not yet reviewed) also acknowledge issues.
+Defaults to \code{FALSE}: only active waivers count. Table Wrangler sets it on
+L1 tabs, so a reviewer can see the QC status their pending waivers would
+give.}
 }
 \value{
 A \link{qc_issues} tibble: one row per detected problem across all
@@ -108,9 +115,10 @@ rather than merely silent. A run where no checks applied reports
 \verb{NOT CHECKED} instead of a pass.
 
 \strong{QC waivers:} with \code{annotations}, each issue is matched against the
-active annotations whose type acknowledges QC (\code{qc_waiver}). A matched
-issue keeps its \code{severity}, gets the waiver's \code{annotation_id}, and no
-longer counts toward \code{status}.
+active annotations whose type acknowledges QC (\code{qc_waiver}), plus the
+pending ones when \code{include_pending_waivers = TRUE}. A matched issue keeps its
+\code{severity}, gets the waiver's \code{annotation_id}, and no longer counts toward
+\code{status}.
 \itemize{
 \item A row-level issue matches through its \code{row_uuid}: the waiver's
 selector must resolve to that row (see

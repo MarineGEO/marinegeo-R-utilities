@@ -38,6 +38,11 @@
 #'   issues they match as acknowledged; see **QC waivers** below. Requires a
 #'   `row_uuid` column in the data: `qc_run()` stops with an error if there
 #'   is none (L1 and staging files, Reef Life Survey).
+#' @param include_pending_waivers If `TRUE`, `qc_waiver` annotations with status
+#'   `"pending"` (written at L1, not yet reviewed) also acknowledge issues.
+#'   Defaults to `FALSE`: only active waivers count. Table Wrangler sets it on
+#'   L1 tabs, so a reviewer can see the QC status their pending waivers would
+#'   give.
 #'
 #' @return A [qc_issues] tibble: one row per detected problem across all
 #'   applicable checks (zero rows if the data is clean), with the producing
@@ -88,9 +93,10 @@
 #' `NOT CHECKED` instead of a pass.
 #'
 #' **QC waivers:** with `annotations`, each issue is matched against the
-#' active annotations whose type acknowledges QC (`qc_waiver`). A matched
-#' issue keeps its `severity`, gets the waiver's `annotation_id`, and no
-#' longer counts toward `status`.
+#' active annotations whose type acknowledges QC (`qc_waiver`), plus the
+#' pending ones when `include_pending_waivers = TRUE`. A matched issue keeps its
+#' `severity`, gets the waiver's `annotation_id`, and no longer counts toward
+#' `status`.
 #' \itemize{
 #'   \item A row-level issue matches through its `row_uuid`: the waiver's
 #'     selector must resolve to that row (see
@@ -138,7 +144,8 @@ qc_run <- function(
   sheet = 1L,
   partial = FALSE,
   verbose = TRUE,
-  annotations = NULL
+  annotations = NULL,
+  include_pending_waivers = FALSE
 ) {
   # --- Input validation -------------------------------------------------------
   if (!is.character(table_id) || length(table_id) != 1) {
@@ -149,6 +156,13 @@ qc_run <- function(
   }
   if (!is.logical(verbose) || length(verbose) != 1L || is.na(verbose)) {
     stop("`verbose` must be a single `TRUE` or `FALSE`.")
+  }
+  if (
+    !is.logical(include_pending_waivers) ||
+      length(include_pending_waivers) != 1L ||
+      is.na(include_pending_waivers)
+  ) {
+    stop("`include_pending_waivers` must be a single `TRUE` or `FALSE`.")
   }
 
   # --- Ingest: resolve x to a data frame -------------------------------------
@@ -201,7 +215,8 @@ qc_run <- function(
       result,
       annotations,
       data,
-      table_id
+      table_id,
+      include_pending = include_pending_waivers
     )
     attr(result, "status") <- .qc_status(result)
   }
@@ -521,7 +536,13 @@ qc_run <- function(
 # For each issue, the annotation_id of the first active waiver in
 # `annotations` that matches it, or NA. See qc_run()'s "QC waivers" section
 # for the matching rules.
-.qc_match_waivers <- function(issues, annotations, data, table_id) {
+.qc_match_waivers <- function(
+  issues,
+  annotations,
+  data,
+  table_id,
+  include_pending = FALSE
+) {
   out <- rep(NA_character_, nrow(issues))
   if (nrow(issues) == 0L) {
     return(out)
@@ -534,7 +555,7 @@ qc_run <- function(
   waivers <- annotations[
     annotations$annotation_type %in%
       ack_types &
-      (is.na(annotations$status) | annotations$status != "retracted"),
+      .annotation_is_live(annotations$status, include_pending),
     ,
     drop = FALSE
   ]

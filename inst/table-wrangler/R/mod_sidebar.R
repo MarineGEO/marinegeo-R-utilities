@@ -112,11 +112,17 @@ qc_flag_server <- function(id, input_list) {
         # Returns a qc_issues tibble: one row per problem, with columns
         # check / severity / row / column / col_index / value / issue.
         # With annotations, issues covered by a qc_waiver carry its
-        # annotation_id and are shown as acknowledged.
+        # annotation_id and are shown as acknowledged. On L1 tabs pending
+        # waivers count too, so the reviewer sees the status they would give.
         if (!"row_uuid" %in% names(df)) {
           annotations <- NULL
         }
-        marinegeo.utils::qc_run(df, output_table, annotations = annotations)
+        marinegeo.utils::qc_run(
+          df,
+          output_table,
+          annotations = annotations,
+          include_pending_waivers = !identical(input_list$source_level, "L2")
+        )
       }
 
       # The empty flag table: no row carries a flag. Used both when new data

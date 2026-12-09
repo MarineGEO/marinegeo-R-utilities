@@ -25,7 +25,8 @@ it is added with this value before matching, so a selector's \code{table_id}
 key can still match; when it does have one, the two must agree.}
 
 \item{include_retracted}{If \code{FALSE} (default), annotations whose \code{status} is
-\code{"retracted"} are ignored.}
+\code{"retracted"} are ignored. Annotations with status \code{"pending"} are always
+resolved, so they can be shown alongside active ones.}
 }
 \value{
 A tibble with one row per (annotation, matched row):

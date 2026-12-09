@@ -1347,6 +1347,47 @@ test_that("retracted waivers and other annotation types acknowledge nothing", {
   expect_equal(attr(result, "status"), "fail")
 })
 
+test_that("a pending waiver acknowledges only with include_pending_waivers", {
+  local_waiver_metadata()
+  ann <- waiver(
+    list(row_uuid = "u2"),
+    table_id = "test_table_v1",
+    status = "pending"
+  )
+  off <- qc_run(
+    waiver_df,
+    table_id = "test_table_v1",
+    annotations = ann,
+    verbose = FALSE
+  )
+  expect_true(all(is.na(off$annotation_id)))
+
+  on <- qc_run(
+    waiver_df,
+    table_id = "test_table_v1",
+    annotations = ann,
+    include_pending_waivers = TRUE,
+    verbose = FALSE
+  )
+  on_u2 <- on$row_uuid %in% "u2"
+  expect_true(any(on_u2))
+  expect_true(all(on$annotation_id[on_u2] == ann$annotation_id))
+  expect_true(all(is.na(on$annotation_id[!on_u2])))
+})
+
+test_that("include_pending_waivers must be a single logical", {
+  local_waiver_metadata()
+  expect_error(
+    qc_run(
+      waiver_df,
+      table_id = "test_table_v1",
+      include_pending_waivers = NA,
+      verbose = FALSE
+    ),
+    "include_pending_waivers"
+  )
+})
+
 test_that("a waiver for another table does not match", {
   local_waiver_metadata()
   ann <- waiver(list(row_uuid = "u2"), table_id = "some-other-table-v1")
@@ -1469,6 +1510,26 @@ test_that("a sample-event waiver acknowledges the group failure", {
   )
 
   expect_equal(agg_issue(result)$annotation_id, ann$annotation_id)
+})
+
+test_that("a pending waiver acknowledges a group failure only when asked", {
+  ann <- waiver(
+    list(sample_event_id = "USA-XYZ_SITE-001_2025"),
+    table_id = "fouling-cover-v1",
+    status = "pending"
+  )
+  run <- function(pending) {
+    qc_run(
+      agg_waiver_df,
+      table_id = "fouling-cover-v1",
+      annotations = ann,
+      include_pending_waivers = pending,
+      verbose = FALSE
+    )
+  }
+
+  expect_true(is.na(agg_issue(run(FALSE))$annotation_id))
+  expect_equal(agg_issue(run(TRUE))$annotation_id, ann$annotation_id)
 })
 
 test_that("an aggregation waiver for another event or rule does not match", {

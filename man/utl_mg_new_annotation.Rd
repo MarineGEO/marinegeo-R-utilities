@@ -42,7 +42,11 @@ waiver to one QC rule (the \code{rule_id} of a \link{qc_issues} row).}
 
 \item{created_date}{Date the annotation was written. Defaults to today.}
 
-\item{status}{\code{"active"} (default) or \code{"retracted"}.}
+\item{status}{\code{"active"} (default), \code{"pending"} or \code{"retracted"}. A
+\code{"pending"} annotation is one written at L1, before the data is
+published; it is reviewed at L2 and either set to \code{"active"} or deleted.
+A pending \code{qc_waiver} only acknowledges QC issues when \code{\link[=qc_run]{qc_run()}} is
+called with \code{include_pending_waivers = TRUE}.}
 }
 \value{
 A one-row tibble with columns \code{annotation_id} (a new random UUID),

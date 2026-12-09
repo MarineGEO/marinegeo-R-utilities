@@ -1,9 +1,15 @@
 # Annotations on table tabs: write and review notes about L2 rows.
 #
-# L2 tabs can add, waive and retract. L1 tabs are read-only (`read_only =
-# TRUE`): they show the annotations that match the processing script's output
-# through the row_uuid, sample_event_id, ... columns the script adds, but
-# can't change them.
+# Both levels match annotations to the loaded rows through the row_uuid,
+# sample_event_id, ... columns (on L1, the columns the processing script adds).
+#
+# Status lifecycle:
+#   L1 tabs write `pending` annotations (once out_df has row_uuid and
+#   sample_event_id) and can delete pending ones. A pending qc_waiver
+#   acknowledges QC issues on L1 tabs only.
+#   L2 tabs write `active` annotations, promote pending ones to active or
+#   delete them, and retract active ones. Retracting keeps the record;
+#   deleting removes it, which is only allowed while it is still pending.
 #
 # Annotations live in each L2 repo's annotations table (e.g.
 # `seagrass-annotations`), one CSV per partner:
@@ -18,14 +24,15 @@
 # Pieces:
 #   annotation_store()        app-level shared state (one per session)
 #   annotations_sidebar_UI()  match summary + "Annotate selection" button
-#   annotations_UI()          QC issues list (waive) + review list (retract);
-#                             read-only: the review list alone
+#   annotations_UI()          QC issues list (waive) + review list
+#                             (promote / delete / retract)
 #   annotations_server()      both of the above, plus the create modal
 #
 # Values the module reads from / writes to `input_list`:
 #   annotation_info        (read)  ann_table_info() for the tab, or NULL
 #   annotations            (r/w)   loaded annotations, or NULL when disabled
-#   annotated_rows         (write) tibble(row_num, n) for DT row marking
+#   annotated_rows         (write) tibble(row_num, n, n_pending) for DT
+#                                  row marking
 #   qc_issues              (read)  qc_run() result, set by qc_flag_server
 #   table_selections       (read)  $selected_rows from DT_table_server
 #   sample_event_selection (read)  set by sample_event_server
@@ -210,6 +217,61 @@ ann_set_status <- function(info, file, annotation_id, status) {
   invisible(path)
 }
 
+# Read one annotations file with every cell as text, so writing it back leaves
+# the rest of the file as it was.
+ann_read_raw <- function(info, file) {
+  readr::read_csv(
+    file.path(info$path, file),
+    col_types = readr::cols(.default = readr::col_character()),
+    na = character(0),
+    show_col_types = FALSE
+  )
+}
+
+# Stop unless `annotation_id` is in `df` with status "pending".
+ann_require_pending <- function(df, file, annotation_id, action) {
+  hit <- df$annotation_id == annotation_id
+  if (!any(hit)) {
+    stop("Annotation ", annotation_id, " was not found in ", file)
+  }
+  if (!all(df$status[hit] == "pending")) {
+    stop(
+      "Only a pending annotation can be ",
+      action,
+      "; ",
+      annotation_id,
+      " is '",
+      df$status[hit][[1]],
+      "'."
+    )
+  }
+  hit
+}
+
+# Pending -> active.
+ann_promote <- function(info, file, annotation_id) {
+  ann_require_pending(
+    ann_read_raw(info, file),
+    file,
+    annotation_id,
+    "promoted"
+  )
+  ann_set_status(info, file, annotation_id, "active")
+}
+
+# Remove a pending annotation from its file. Active ones are retracted
+# instead, so their record stays in the file.
+ann_delete <- function(info, file, annotation_id) {
+  df <- ann_read_raw(info, file)
+  hit <- ann_require_pending(df, file, annotation_id, "deleted")
+  readr::write_csv(
+    df[!hit, , drop = FALSE],
+    file.path(info$path, file),
+    na = ""
+  )
+  invisible(file.path(info$path, file))
+}
+
 # Every L2 table of the annotations table's protocol, all partners, loaded
 # once per session. Orphan detection needs all of them: a sample-event note
 # with no table_id key is only an orphan if no table has that event.
@@ -302,41 +364,52 @@ annotations_sidebar_UI <- function(id) {
   )
 }
 
-# With `read_only`, only the review list is shown, without the retract button
-# or the QC Issues list (which exists to waive issues).
-annotations_UI <- function(id, read_only = FALSE) {
+# `level` is the tab's source level. Review-list buttons differ by level: L1
+# can only delete pending annotations; L2 can promote, delete and retract.
+annotations_UI <- function(id, level = c("L1", "L2")) {
+  level <- match.arg(level)
   ns <- NS(id)
+  is_l1 <- level == "L1"
   review <- card(
     card_header(
       class = "d-flex justify-content-between align-items-center",
       "Annotations for the loaded data",
       div(
-        class = "d-flex gap-3 align-items-center",
+        class = "d-flex gap-2 align-items-center",
         checkboxInput(ns("show_retracted"), "Show retracted", FALSE),
-        if (!read_only) {
+        if (!is_l1) {
+          actionButton(ns("promote"), "Promote selected", class = "btn-sm")
+        },
+        actionButton(ns("delete"), "Delete selected", class = "btn-sm"),
+        if (!is_l1) {
           actionButton(ns("retract"), "Retract selected", class = "btn-sm")
         }
       )
     ),
     p(
       class = "small text-muted",
-      if (read_only) {
+      if (is_l1) {
         paste(
-          "Read-only: annotations from the published L2 data that match",
-          "this file's processed rows. Add or retract them from an L2 tab. "
+          "Annotations added here are pending (shown in italics): they are",
+          "reviewed on an L2 tab once the data is published, then promoted",
+          "to active or deleted. A pending annotation can also be deleted",
+          "here. Pending qc_waivers count toward QC status on L1 tabs only. "
+        )
+      } else {
+        paste(
+          "Pending annotations (shown in italics) were added at L1:",
+          "promote them to active or delete them. Active annotations are",
+          "retracted rather than deleted, so the record stays. "
         )
       },
       "Rows here = rows of the loaded data the annotation matches. ",
-      "Orphans (highlighted) match no row in any table of the repo, ",
-      "usually because an identity value was corrected and the row ",
-      "got a new row_uuid."
+      "Orphans (highlighted) are active annotations that match no row in any ",
+      "table of the repo, usually because an identity value was corrected ",
+      "and the row got a new row_uuid."
     ),
     DTOutput(ns("review_table")),
     full_screen = TRUE
   )
-  if (read_only) {
-    return(tagList(uiOutput(ns("status_banner")), review))
-  }
   tagList(
     uiOutput(ns("status_banner")),
     navset_card_pill(
@@ -357,7 +430,10 @@ annotations_UI <- function(id, read_only = FALSE) {
             class = "small text-muted",
             "Row-level issues and aggregation (group) issues. A matching ",
             "qc_waiver marks an issue acknowledged: it stays listed but no ",
-            "longer counts toward the QC status."
+            "longer counts toward the QC status.",
+            if (is_l1) {
+              " Waivers added here are pending until promoted on an L2 tab."
+            }
           ),
           DTOutput(ns("qc_table")),
           full_screen = TRUE
@@ -369,9 +445,12 @@ annotations_UI <- function(id, read_only = FALSE) {
 
 ## Module server ####
 
-# With `read_only` (L1 tabs), annotations are shown and matched but never
-# written: no create, waive or retract.
-annotations_server <- function(id, input_list, store, read_only = FALSE) {
+# `level` is the tab's source level: "L1" writes pending annotations, "L2"
+# active ones (see the status lifecycle at the top of this file).
+annotations_server <- function(id, input_list, store, level = c("L1", "L2")) {
+  level <- match.arg(level)
+  is_l1 <- level == "L1"
+  new_status <- if (is_l1) "pending" else "active"
   moduleServer(id, function(input, output, session) {
     ns <- session$ns
 
@@ -391,7 +470,7 @@ annotations_server <- function(id, input_list, store, read_only = FALSE) {
       } else if (!"row_uuid" %in% names(input_list$out_df)) {
         paste0(
           "This table has no row_uuid column, so annotations can't be matched.",
-          if (read_only) {
+          if (is_l1) {
             " The processing script needs to add row_uuid to its output."
           }
         )
@@ -399,6 +478,24 @@ annotations_server <- function(id, input_list, store, read_only = FALSE) {
         "The annotations table could not be read."
       } else {
         NULL
+      }
+    })
+
+    # Annotations can be added: on L1, only once the processing script has
+    # added both row_uuid and sample_event_id, the columns that let a pending
+    # annotation still match its rows once they are published.
+    can_add <- reactive({
+      isTRUE(enabled()) &&
+        (!is_l1 || "sample_event_id" %in% names(input_list$out_df))
+    })
+
+    # Why annotations can be viewed but not added, or NULL.
+    add_reason <- reactive({
+      if (isTRUE(enabled()) && !can_add()) {
+        paste(
+          "To add annotations, the processing script needs to add a",
+          "sample_event_id column to its output."
+        )
       }
     })
 
@@ -444,9 +541,18 @@ annotations_server <- function(id, input_list, store, read_only = FALSE) {
       ))
     })
 
-    active_ids <- reactive({
+    # Active and pending: everything not retracted.
+    live_ids <- reactive({
       anns <- input_list$annotations
-      anns$annotation_id[is.na(anns$status) | anns$status != "retracted"]
+      anns$annotation_id[marinegeo.utils:::.annotation_is_live(
+        anns$status,
+        include_pending = TRUE
+      )]
+    })
+
+    pending_ids <- reactive({
+      anns <- input_list$annotations
+      anns$annotation_id[anns$status %in% "pending"]
     })
 
     observe({
@@ -455,8 +561,13 @@ annotations_server <- function(id, input_list, store, read_only = FALSE) {
         return()
       }
       input_list$annotated_rows <- matches() %>%
-        filter(annotation_id %in% active_ids()) %>%
-        count(row_num = row, name = "n")
+        filter(annotation_id %in% live_ids()) %>%
+        group_by(row_num = row) %>%
+        summarize(
+          n = n(),
+          n_pending = sum(annotation_id %in% pending_ids()),
+          .groups = "drop"
+        )
     })
 
     ## Validation and orphans (whole repo) ####
@@ -488,15 +599,19 @@ annotations_server <- function(id, input_list, store, read_only = FALSE) {
       if (!is.null(reason)) {
         return(div(class = "small text-muted", reason))
       }
-      m <- matches() %>% filter(annotation_id %in% active_ids())
-      n_ann <- n_distinct(m$annotation_id)
+      m <- matches() %>% filter(annotation_id %in% live_ids())
+      ids <- unique(m$annotation_id)
+      n_pending <- sum(ids %in% pending_ids())
+      n_active <- length(ids) - n_pending
       n_rows <- n_distinct(m$row)
       div(
         class = "small",
         paste0(
-          n_ann,
-          " active annotation",
-          if (n_ann == 1) "" else "s",
+          n_active,
+          " active, ",
+          n_pending,
+          " pending annotation",
+          if (length(ids) == 1) "" else "s",
           " on ",
           n_rows,
           " row",
@@ -504,14 +619,28 @@ annotations_server <- function(id, input_list, store, read_only = FALSE) {
           " of the loaded data."
         ),
         if (n_rows > 0) {
-          div(class = "text-muted", "Annotated rows are marked in blue.")
+          div(
+            class = "text-muted",
+            "Annotated rows are marked in blue (pending only: amber)."
+          )
+        },
+        if (!is.null(add_reason())) {
+          div(class = "text-muted", add_reason())
         }
       )
     })
 
     output$sidebar_button <- renderUI({
-      req(enabled(), !read_only)
-      actionButton(ns("annotate"), "Annotate selection...", class = "btn-sm")
+      req(can_add())
+      actionButton(
+        ns("annotate"),
+        if (is_l1) {
+          "Annotate selection (pending)..."
+        } else {
+          "Annotate selection..."
+        },
+        class = "btn-sm"
+      )
     })
 
     output$status_banner <- renderUI({
@@ -566,12 +695,14 @@ annotations_server <- function(id, input_list, store, read_only = FALSE) {
         problems = problems,
         annotation_id = anns$annotation_id,
         .orphan = orphan,
-        .retracted = as.integer(anns$status %in% "retracted")
+        .retracted = as.integer(anns$status %in% "retracted"),
+        .pending = as.integer(anns$status %in% "pending")
       )
       if (!isTRUE(input$show_retracted)) {
         out <- out %>% filter(.retracted == 0L)
       }
-      out %>% arrange(desc(created_date))
+      # Pending first: they are the ones waiting on a decision.
+      out %>% arrange(desc(.pending), desc(created_date))
     })
 
     output$review_table <- renderDT({
@@ -583,7 +714,8 @@ annotations_server <- function(id, input_list, store, read_only = FALSE) {
           options = list(dom = "t")
         ))
       }
-      hidden <- which(names(df) %in% c(".orphan", ".retracted")) - 1L
+      hidden <- which(names(df) %in% c(".orphan", ".retracted", ".pending")) -
+        1L
       DT::datatable(
         df,
         rownames = FALSE,
@@ -603,31 +735,41 @@ annotations_server <- function(id, input_list, store, read_only = FALSE) {
           ".retracted",
           target = "row",
           color = DT::styleEqual(1L, "#8a8a8a")
+        ) %>%
+        DT::formatStyle(
+          ".pending",
+          target = "row",
+          fontStyle = DT::styleEqual(1L, "italic"),
+          color = DT::styleEqual(1L, "#8a5a00")
         )
     })
 
-    pending_retract <- reactiveVal(NULL)
-
-    observeEvent(input$retract, {
-      req(!read_only)
+    # The selected review-list row, or NULL with a notification.
+    selected_review_row <- function(action) {
       sel <- input$review_table_rows_selected
       df <- review_df()
       if (length(sel) != 1 || is.null(df)) {
-        showNotification("Select one annotation to retract.", type = "warning")
-        return()
+        showNotification(
+          paste0("Select one annotation to ", action, "."),
+          type = "warning"
+        )
+        return(NULL)
       }
-      row <- df[sel, ]
-      if (identical(row$status, "retracted")) {
-        showNotification("That annotation is already retracted.")
-        return()
-      }
+      df[sel, ]
+    }
+
+    # A confirm modal for a write to one annotation's file.
+    confirm_modal <- function(
+      title,
+      body,
+      row,
+      button_id,
+      button_label,
+      button_class = "btn-primary"
+    ) {
       showModal(modalDialog(
-        title = "Retract annotation?",
-        p(
-          "Its status will be set to 'retracted' in ",
-          tags$code(row$file),
-          ". The record stays in the file, so the change is visible in git."
-        ),
+        title = title,
+        body,
         tags$dl(
           tags$dt("Selector"),
           tags$dd(tags$code(row$selector)),
@@ -636,18 +778,16 @@ annotations_server <- function(id, input_list, store, read_only = FALSE) {
         ),
         footer = tagList(
           modalButton("Cancel"),
-          actionButton(ns("confirm_retract"), "Retract", class = "btn-danger")
+          actionButton(ns(button_id), button_label, class = button_class)
         )
       ))
-      pending_retract(row)
-    })
+    }
 
-    observeEvent(input$confirm_retract, {
-      row <- pending_retract()
-      req(row)
+    # Run one file write; report and refresh on success.
+    do_write <- function(fn, row, done_msg) {
       ok <- tryCatch(
         {
-          ann_set_status(info, row$file, row$annotation_id, "retracted")
+          fn(info, row$file, row$annotation_id)
           TRUE
         },
         error = function(e) {
@@ -656,11 +796,117 @@ annotations_server <- function(id, input_list, store, read_only = FALSE) {
         }
       )
       removeModal()
-      pending_retract(NULL)
       if (ok) {
-        showNotification(paste0("Retracted in ", row$file, "."))
+        showNotification(done_msg)
         ann_bump(store)
       }
+    }
+
+    pending_action <- reactiveVal(NULL)
+
+    observeEvent(input$promote, {
+      req(!is_l1)
+      row <- selected_review_row("promote")
+      req(row)
+      if (!identical(row$status, "pending")) {
+        showNotification("Only a pending annotation can be promoted.")
+        return()
+      }
+      confirm_modal(
+        "Promote annotation to active?",
+        p(
+          "Its status will be set to 'active' in ",
+          tags$code(row$file),
+          ". From then on it can only be retracted, not deleted."
+        ),
+        row,
+        "confirm_promote",
+        "Promote"
+      )
+      pending_action(row)
+    })
+
+    observeEvent(input$confirm_promote, {
+      row <- pending_action()
+      req(row)
+      pending_action(NULL)
+      do_write(ann_promote, row, paste0("Promoted in ", row$file, "."))
+    })
+
+    observeEvent(input$delete, {
+      row <- selected_review_row("delete")
+      req(row)
+      if (!identical(row$status, "pending")) {
+        showNotification(
+          paste(
+            "Only a pending annotation can be deleted.",
+            if (!is_l1) "Retract an active one instead."
+          ),
+          type = "warning"
+        )
+        return()
+      }
+      confirm_modal(
+        "Delete pending annotation?",
+        p(
+          "The record will be removed from ",
+          tags$code(row$file),
+          "."
+        ),
+        row,
+        "confirm_delete",
+        "Delete",
+        "btn-danger"
+      )
+      pending_action(row)
+    })
+
+    observeEvent(input$confirm_delete, {
+      row <- pending_action()
+      req(row)
+      pending_action(NULL)
+      do_write(ann_delete, row, paste0("Deleted from ", row$file, "."))
+    })
+
+    observeEvent(input$retract, {
+      req(!is_l1)
+      row <- selected_review_row("retract")
+      req(row)
+      if (identical(row$status, "retracted")) {
+        showNotification("That annotation is already retracted.")
+        return()
+      }
+      if (identical(row$status, "pending")) {
+        showNotification(
+          "A pending annotation is deleted, not retracted.",
+          type = "warning"
+        )
+        return()
+      }
+      confirm_modal(
+        "Retract annotation?",
+        p(
+          "Its status will be set to 'retracted' in ",
+          tags$code(row$file),
+          ". The record stays in the file, so the change is visible in git."
+        ),
+        row,
+        "confirm_retract",
+        "Retract",
+        "btn-danger"
+      )
+      pending_action(row)
+    })
+
+    observeEvent(input$confirm_retract, {
+      row <- pending_action()
+      req(row)
+      pending_action(NULL)
+      do_write(
+        function(info, file, id) ann_set_status(info, file, id, "retracted"),
+        row,
+        paste0("Retracted in ", row$file, ".")
+      )
     })
 
     ## QC issues ####
@@ -725,7 +971,13 @@ annotations_server <- function(id, input_list, store, read_only = FALSE) {
     })
 
     observeEvent(input$waive, {
-      req(!read_only)
+      if (!can_add()) {
+        showNotification(
+          if (is.null(add_reason())) disabled_reason() else add_reason(),
+          type = "warning"
+        )
+        return()
+      }
       if (is.null(selected_issue())) {
         showNotification("Select one QC issue to waive.", type = "warning")
         return()
@@ -734,7 +986,7 @@ annotations_server <- function(id, input_list, store, read_only = FALSE) {
     })
 
     observeEvent(input$annotate, {
-      req(!read_only)
+      req(can_add())
       src <- input_list$last_selection_source
       open_create_modal(if (is.null(src)) "data" else src)
     })
@@ -846,7 +1098,12 @@ annotations_server <- function(id, input_list, store, read_only = FALSE) {
       )
 
       showModal(modalDialog(
-        title = paste("New annotation:", table_id),
+        title = paste0(
+          "New ",
+          if (is_l1) "pending ",
+          "annotation: ",
+          table_id
+        ),
         size = "l",
         easyClose = FALSE,
         radioButtons(
@@ -1096,6 +1353,7 @@ annotations_server <- function(id, input_list, store, read_only = FALSE) {
         div(
           class = "small",
           nrow(d$rows),
+          if (is_l1) " pending",
           " annotation(s) will be appended to ",
           paste(unique(d$rows$file), collapse = ", "),
           " in ",
@@ -1133,7 +1391,8 @@ annotations_server <- function(id, input_list, store, read_only = FALSE) {
             comment = input$comment,
             author = input$author,
             column_name = input$column_name,
-            rule_id = if (is_waiver) input$rule_id else NA_character_
+            rule_id = if (is_waiver) input$rule_id else NA_character_,
+            status = new_status
           )
         })),
         error = function(e) {
@@ -1173,6 +1432,7 @@ annotations_server <- function(id, input_list, store, read_only = FALSE) {
         paste0(
           "Added ",
           sum(d$rows$file %in% written),
+          if (is_l1) " pending",
           " annotation(s) to ",
           paste(written, collapse = ", "),
           ". Commit the file(s) in the data repo when you're done."

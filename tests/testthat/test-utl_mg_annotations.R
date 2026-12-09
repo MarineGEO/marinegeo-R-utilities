@@ -291,6 +291,21 @@ test_that("retracted annotations are ignored unless asked for", {
   )
 })
 
+test_that("pending annotations are created and resolved like active ones", {
+  a <- .note(list(sample_event_id = "E2"), status = "pending")
+  expect_identical(a$status, "pending")
+  expect_identical(utl_mg_resolve_annotations(a, .ann_count)$row, 4L)
+})
+
+test_that(".annotation_is_live counts pending only when asked", {
+  st <- c("active", NA, "pending", "retracted")
+  expect_identical(.annotation_is_live(st), c(TRUE, TRUE, FALSE, FALSE))
+  expect_identical(
+    .annotation_is_live(st, include_pending = TRUE),
+    c(TRUE, TRUE, TRUE, FALSE)
+  )
+})
+
 test_that("NA never matches", {
   d <- .ann_count
   d$sample_event_id[1] <- NA

@@ -49,7 +49,9 @@
 #'     applies to at least one supplied table but matches no rows. The usual
 #'     cause is a corrected identity value, which changes a row's `row_uuid`.
 #'
-#'   Retracted annotations are checked for syntax only. When `tables` is
+#'   Retracted and pending annotations are checked for syntax only. A pending
+#'   annotation is written at L1, before its rows are published, so it is not
+#'   expected to match the L2 tables yet. When `tables` is
 #'   `NULL`, the `checks_skipped` attribute names the two data checks that did
 #'   not run, so an empty result is not mistaken for "no orphans".
 #'
@@ -114,7 +116,7 @@ qc_check_annotations <- function(annotations, table_id, tables = NULL) {
   type <- as.character(annotations$annotation_type)
   rule_id <- as.character(annotations$rule_id)
   column_name <- as.character(annotations$column_name)
-  active <- is.na(annotations$status) | annotations$status != "retracted"
+  active <- .annotation_is_live(annotations$status)
   col_pos <- function(col) which(colnames(annotations) == col)
 
   chunks <- list()

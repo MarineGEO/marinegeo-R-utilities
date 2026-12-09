@@ -47,7 +47,9 @@ applies to at least one supplied table but matches no rows. The usual
 cause is a corrected identity value, which changes a row's \code{row_uuid}.
 }
 
-Retracted annotations are checked for syntax only. When \code{tables} is
+Retracted and pending annotations are checked for syntax only. A pending
+annotation is written at L1, before its rows are published, so it is not
+expected to match the L2 tables yet. When \code{tables} is
 \code{NULL}, the \code{checks_skipped} attribute names the two data checks that did
 not run, so an empty result is not mistaken for "no orphans".
 }

@@ -2,9 +2,10 @@
 # (a read-only extract of published data). L2 tabs have no script, so the
 # script reload button and the Generate Code tab are left out.
 #
-# Both levels show annotations. L2 tabs can add and retract them; L1 tabs only
-# view the ones that match the script's output (its row_uuid,
-# sample_event_id, ... columns), since an L1 file isn't published data yet.
+# Both levels show and add annotations. L1 tabs add them as pending (once the
+# script's output has row_uuid and sample_event_id), since an L1 file isn't
+# published data yet; L2 tabs promote or delete pending ones and add, and
+# retract, active ones. See mod_annotations.R.
 mod_table_instance_UI <- function(id, source_level = "L1") {
   ns <- NS(id)
   is_l1 <- source_level == "L1"
@@ -35,7 +36,7 @@ mod_table_instance_UI <- function(id, source_level = "L1") {
       nav_panel("Visualizations", visualizations_UI(ns("viz"))),
       nav_panel(
         "Annotations",
-        annotations_UI(ns("annotations"), read_only = is_l1)
+        annotations_UI(ns("annotations"), level = source_level)
       ),
     )
   )
@@ -112,7 +113,7 @@ mod_table_instance_server <- function(id, bundle, annotation_store = NULL) {
       "annotations",
       input_list,
       annotation_store,
-      read_only = source_level == "L1"
+      level = source_level
     )
   })
 }
