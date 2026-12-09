@@ -62,6 +62,7 @@ load_l2_data_UI <- function(id) {
     card(
       card_header("Load L2 Data"),
       uiOutput(ns("select_habitat")),
+      uiOutput(ns("repo_branch")),
       uiOutput(ns("select_tables")),
       uiOutput(ns("select_partners")),
       uiOutput(ns("select_sites")),
@@ -164,6 +165,14 @@ load_l2_data_server <- function(id) {
           options = pickerOptions(container = "body"),
           width = "100%"
         )
+      })
+
+      # Branch of each repository holding the selected habitat's L2 tables
+      output$repo_branch <- renderUI({
+        req(input$select_habitat)
+        invalidateLater(repo_branch_refresh_ms)
+        tables <- l2_tables %>% filter(protocol == input$select_habitat)
+        repo_branch_ui(repo_name_from_path(tables$directory))
       })
 
       output$select_tables <- renderUI({
