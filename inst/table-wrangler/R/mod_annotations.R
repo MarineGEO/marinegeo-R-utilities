@@ -23,7 +23,8 @@
 #
 # Pieces:
 #   annotation_store()        app-level shared state (one per session)
-#   annotations_sidebar_UI()  match summary + "Annotate selection" button
+#   annotations_sidebar_UI()  match summary + "Annotate selection" and
+#                             "Annotate all sample events" buttons
 #   annotations_UI()          QC issues list (waive) + review list
 #                             (promote / delete / retract)
 #   annotations_server()      both of the above, plus the create modal
@@ -329,7 +330,8 @@ ANN_SCOPE_LABELS <- c(
 ANN_SOURCE_LABELS <- c(
   data = "Interactive Table selection",
   se = "Sample Event Summary selection",
-  qc = "QC issue"
+  qc = "QC issue",
+  all = "All loaded sample events"
 )
 
 # Columns that identify a row's storage or provenance; offered last (or not at
@@ -632,14 +634,28 @@ annotations_server <- function(id, input_list, store, level = c("L1", "L2")) {
 
     output$sidebar_button <- renderUI({
       req(can_add())
-      actionButton(
-        ns("annotate"),
-        if (is_l1) {
-          "Annotate selection (pending)..."
-        } else {
-          "Annotate selection..."
-        },
-        class = "btn-sm"
+      div(
+        class = "d-flex flex-column gap-1",
+        actionButton(
+          ns("annotate"),
+          if (is_l1) {
+            "Annotate selection (pending)..."
+          } else {
+            "Annotate selection..."
+          },
+          class = "btn-sm"
+        ),
+        if ("sample_event_id" %in% names(input_list$out_df)) {
+          actionButton(
+            ns("annotate_all"),
+            if (is_l1) {
+              "Annotate all sample events (pending)..."
+            } else {
+              "Annotate all sample events..."
+            },
+            class = "btn-sm"
+          )
+        }
       )
     })
 
@@ -991,6 +1007,13 @@ annotations_server <- function(id, input_list, store, level = c("L1", "L2")) {
       open_create_modal(if (is.null(src)) "data" else src)
     })
 
+    # One annotation per sample event in the loaded data: a note about a whole
+    # submission usually applies to all of its (typically three) events.
+    observeEvent(input$annotate_all, {
+      req(can_add())
+      open_create_modal("all")
+    })
+
     ## Create ####
 
     # What the chosen source has selected, as a tibble of candidate key
@@ -1049,6 +1072,22 @@ annotations_server <- function(id, input_list, store, level = c("L1", "L2")) {
               group_keys = names(g)
             )
           }
+        },
+        all = {
+          if (!"sample_event_id" %in% names(df)) {
+            return(NULL)
+          }
+          ids <- df$sample_event_id
+          keep <- !is.na(ids) & nzchar(as.character(ids))
+          if (!any(keep)) {
+            return(NULL)
+          }
+          list(
+            sel = distinct(df[keep, "sample_event_id", drop = FALSE]),
+            column = NA_character_,
+            rule_id = NA_character_,
+            group_keys = NULL
+          )
         }
       )
     })
@@ -1079,13 +1118,23 @@ annotations_server <- function(id, input_list, store, level = c("L1", "L2")) {
           s <- input_list$sample_event_selection
           if (is.null(s)) 0L else nrow(s$rows)
         },
-        qc = if (is.null(selected_issue())) 0L else 1L
+        qc = if (is.null(selected_issue())) 0L else 1L,
+        all = {
+          ids <- input_list$out_df$sample_event_id
+          ids <- as.character(ids[!is.na(ids)])
+          length(unique(ids[nzchar(ids)]))
+        }
       )
-      paste0(ANN_SOURCE_LABELS[[src]], " (", n, " selected)")
+      paste0(
+        ANN_SOURCE_LABELS[[src]],
+        " (",
+        n,
+        if (src == "all") " events)" else " selected)"
+      )
     }
 
     open_create_modal <- function(source) {
-      sources <- c("data", "se", "qc")
+      sources <- c("data", "se", "qc", "all")
       choices <- stats::setNames(
         sources,
         vapply(sources, function(s) isolate(source_label(s)), "")
@@ -1191,7 +1240,8 @@ annotations_server <- function(id, input_list, store, level = c("L1", "L2")) {
               "sample_event_id column first (Unique Quadrats or the grouped",
               "totals table)."
             ),
-            qc = "Select an issue in the Annotations > QC Issues list first."
+            qc = "Select an issue in the Annotations > QC Issues list first.",
+            all = "The loaded data has no sample_event_id values."
           )
         ))
       }
