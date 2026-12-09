@@ -6,6 +6,7 @@ load_marinegeo_data_UI <- function(id) {
       card(
         card_header("Load Data"),
         uiOutput(ns("select_data_type")),
+        uiOutput(ns("repo_branch")),
         uiOutput(ns("select_grouping")),
         uiOutput(ns("select_file")),
         uiOutput(ns("select_excel_sheet")),
@@ -97,6 +98,16 @@ load_marinegeo_data_server <- function(id) {
                     choices = data_types,
                     options = pickerOptions(container = "body"),
                     width = "100%")
+      })
+
+      # Branch of each repository the selected data type's groupings live in
+      output$repo_branch <- renderUI({
+        req(input$select_data_type)
+        invalidateLater(repo_branch_refresh_ms)
+        groupings <- get_groupings_for_type(input$select_data_type)
+        repo_branch_ui(repo_name_from_path(
+          vapply(groupings, function(g) g$location_path, character(1))
+        ))
       })
 
       output$select_grouping <- renderUI({

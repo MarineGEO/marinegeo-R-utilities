@@ -62,6 +62,7 @@ load_l2_data_UI <- function(id) {
     card(
       card_header("Load L2 Data"),
       uiOutput(ns("select_habitat")),
+      uiOutput(ns("repo_branch")),
       uiOutput(ns("select_tables")),
       uiOutput(ns("select_partners")),
       uiOutput(ns("select_sites")),
@@ -93,9 +94,12 @@ load_l2_data_server <- function(id) {
       extract_status <- reactiveVal(NULL)
 
       # L2 tables the user can reach: the same "directory must exist" rule
-      # the L1 loader applies to data_sources.json groupings.
+      # the L1 loader applies to data_sources.json groupings. Annotations
+      # tables are left out: they are reviewed from each tab's Annotations
+      # panel rather than opened as data.
       l2_tables <- marinegeo.utils::utl_mg_get_registry("data_index") %>%
         filter(level == 2, location == "github") %>%
+        filter(!ann_is_annotations_table(table_id)) %>%
         filter(dir.exists(paste0(Sys.getenv("repository_filepath"), directory)))
 
       ## Lazy Arrow datasets for the selected tables ####
@@ -161,6 +165,14 @@ load_l2_data_server <- function(id) {
           options = pickerOptions(container = "body"),
           width = "100%"
         )
+      })
+
+      # Branch of each repository holding the selected habitat's L2 tables
+      output$repo_branch <- renderUI({
+        req(input$select_habitat)
+        invalidateLater(repo_branch_refresh_ms)
+        tables <- l2_tables %>% filter(protocol == input$select_habitat)
+        repo_branch_ui(repo_name_from_path(tables$directory))
       })
 
       output$select_tables <- renderUI({

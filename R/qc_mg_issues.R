@@ -20,7 +20,10 @@
     issue = character(0),
     rule_id = character(0),
     detail = character(0),
-    table = character(0)
+    table = character(0),
+    row_uuid = character(0),
+    group_selector = character(0),
+    annotation_id = character(0)
   )
 }
 
@@ -29,9 +32,14 @@
 # value is used as the issue's severity verbatim.
 .qc_missing_active <- c("fail", "warn")
 
-# Derive the worst severity present: fail > warn > pass.
+# Derive the worst severity present: fail > warn > pass. An issue acknowledged
+# by a QC waiver (non-NA `annotation_id`) stays in the table but no longer
+# counts toward the status.
 .qc_status <- function(issues) {
   sev <- issues$severity
+  if ("annotation_id" %in% names(issues)) {
+    sev <- sev[is.na(issues$annotation_id)]
+  }
   if (any(sev == "fail", na.rm = TRUE)) {
     "fail"
   } else if (any(sev == "warn", na.rm = TRUE)) {
@@ -42,7 +50,7 @@
 }
 
 # Vectorized row builder used by each check. Scalar arguments are recycled
-# against any vector arguments by tibble(). Always returns the 7 canonical
+# against any vector arguments by tibble(). Always returns the canonical
 # columns in canonical order with correct types.
 .qc_issue <- function(
   check,
@@ -54,7 +62,10 @@
   value = NA_character_,
   rule_id = NA_character_,
   detail = NA_character_,
-  table = NA_character_
+  table = NA_character_,
+  row_uuid = NA_character_,
+  group_selector = NA_character_,
+  annotation_id = NA_character_
 ) {
   tibble::tibble(
     check = as.character(check),
@@ -66,7 +77,10 @@
     issue = as.character(issue),
     rule_id = as.character(rule_id),
     detail = as.character(detail),
-    table = as.character(table)
+    table = as.character(table),
+    row_uuid = as.character(row_uuid),
+    group_selector = as.character(group_selector),
+    annotation_id = as.character(annotation_id)
   )
 }
 
@@ -140,6 +154,22 @@ new_qc_issues <- function(
 #'   \item{`table`}{Character. Which table the issue is in. `NA` for a
 #'     single-table run, where [qc_run()] records the table in the `table_id`
 #'     attribute instead.}
+#'   \item{`row_uuid`}{Character. The `row_uuid` of the row at `row`, filled
+#'     in by [qc_run()] from the same data the checks ran on. `NA` where `row`
+#'     is `NA` or the data has no `row_uuid` column, and always `NA` from a bare
+#'     `qc_check_*()` call. Use this, not `row`, to tie an issue back to its
+#'     L2 row: a row number goes stale as soon as the data is sorted or
+#'     filtered.}
+#'   \item{`group_selector`}{Character. For an aggregation issue (one per
+#'     failing group, with `row = NA`), the group's key as a canonical
+#'     annotation selector (see [utl_mg_format_selector()]), including
+#'     `table_id`, e.g. `"panel_id=P2;sample_event_id=...;table_id=..."`. A
+#'     QC waiver whose selector is a subset of it acknowledges the issue. `NA`
+#'     for every other check.}
+#'   \item{`annotation_id`}{Character. The `qc_waiver` annotation that
+#'     acknowledges this issue, when [qc_run()] was given `annotations`, or
+#'     `NA` if the issue is open. An acknowledged issue keeps its `severity`
+#'     but does not count toward `status`.}
 #' }
 #'
 #' Because it is an ordinary tibble, results are inspected and subset with
@@ -178,8 +208,8 @@ new_qc_issues <- function(
 #'     `"rules schema v1, ref main"`, or `"rules schema: offline"` when no
 #'     manifest was read. Printed in the console report's footer. `NULL` for a
 #'     bare `qc_check_*()` result, which resolves no rules of its own.}
-#'   \item{`status`}{The worst severity present: `"fail"` > `"warn"` >
-#'     `"pass"`.}
+#'   \item{`status`}{The worst severity among open (unacknowledged) issues:
+#'     `"fail"` > `"warn"` > `"pass"`.}
 #' }
 #'
 #' @name qc_issues

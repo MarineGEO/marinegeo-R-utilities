@@ -1,3 +1,7 @@
+# To access QC resources from a different branch from main on marinegeo-metadata,
+# run the following in your console before launching the app:
+# options(marinegeo.utils.metadata_ref = "my-branch")
+
 library(shiny)
 library(plotly)
 library(dplyr)
@@ -79,6 +83,8 @@ server <- function(input, output, session) {
   loaded_bundle <- load_marinegeo_data_server("load_data")
   loaded_l2_bundles <- load_l2_data_server("load_l2")
   tab_counter <- reactiveVal(0L)
+  # Shared by every tab: see mod_annotations.R
+  annotations <- annotation_store()
 
   # Open one table tab for a loaded bundle (L1 file or L2 extract)
   open_table_tab <- function(bundle) {
@@ -105,7 +111,7 @@ server <- function(input, output, session) {
       session = session
     )
 
-    mod_table_instance_server(tab_id, bundle)
+    mod_table_instance_server(tab_id, bundle, annotations)
   }
 
   observeEvent(loaded_bundle(), {

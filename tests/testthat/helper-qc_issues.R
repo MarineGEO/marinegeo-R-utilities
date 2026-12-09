@@ -10,7 +10,10 @@ qc_issue_cols <- c(
   "issue",
   "rule_id",
   "detail",
-  "table"
+  "table",
+  "row_uuid",
+  "group_selector",
+  "annotation_id"
 )
 
 # Assert an object is a well-formed qc_issues table.
