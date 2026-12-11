@@ -15,6 +15,7 @@ seagrass_cover_monitoring_v1_vis_UI <- function(id) {
       card(
         card_header("Percent Cover Timeseries Line Plot"),
         full_screen = TRUE,
+        timeseries_axis_input(ns("cover_timeseries_axis")),
         plotlyOutput(ns("seagrass_cover_timeseries_lineplot"))
       )
     )
@@ -75,8 +76,10 @@ seagrass_cover_monitoring_v1_vis_server <- function(id, input_list) {
       
       df_fg <- df %>%
         filter(!is.na(functional_group)) %>%
-        group_by(year, site_name, transect, quadrat, functional_group) %>%
-        summarize(percent_cover = sum(percent_cover)) %>%
+        # Quadrat numbers repeat in every survey, so the survey must be in the key
+        group_by(sample_event_id, site_name, transect, quadrat, functional_group) %>%
+        summarize(percent_cover = sum(percent_cover),
+                  sample_collection_date = min(sample_collection_date)) %>%
         mutate(percent_cover = case_when(
           percent_cover > 100 ~ 100,
           T ~ percent_cover
@@ -85,21 +88,17 @@ seagrass_cover_monitoring_v1_vis_server <- function(id, input_list) {
         rename(cover_type = functional_group)
       
       df_sp <- df %>%
-        select(year, site_name, transect, quadrat, scientific_name, percent_cover) %>%
+        select(sample_event_id, sample_collection_date, site_name, transect, quadrat, scientific_name, percent_cover) %>%
         rename(cover_type = scientific_name) %>%
         mutate(percent_cover = case_when(
           percent_cover > 100 ~ 100,
           T ~ percent_cover
         ))
       
-      df_viz <- bind_rows(df_fg, df_sp) %>%
-        group_by(year, site_name, cover_type) %>%
-        summarize(percent_cover = mean(percent_cover, na.rm = T))
-      
-      plot <- marinegeo.utils::viz_mg_timeseries_annual(
-          df = df_viz,
+      plot <- plot_survey_timeseries(
+          df = bind_rows(df_fg, df_sp),
+          axis = input$cover_timeseries_axis,
           y_var = "percent_cover",
-          x_var = "year",
           y_label = "Mean Percent Cover",
           y_limits = c(0,100),
           y_grouping_var = "cover_type",

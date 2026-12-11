@@ -15,11 +15,13 @@ shoot_count_monitoring_v1_vis_UI <- function(id) {
       card(
         card_header("Density Timeseries Site plot"),
         full_screen = TRUE,
+        timeseries_axis_input(ns("density_site_timeseries_axis")),
         plotlyOutput(ns("seagrass_density_site_timeseries_lineplot"))
       ),
       card(
         card_header("Density Timeseries Patch plot"),
         full_screen = TRUE,
+        timeseries_axis_input(ns("density_patch_timeseries_axis")),
         plotlyOutput(ns("seagrass_density_patch_timeseries_lineplot"))
       )
     )
@@ -82,23 +84,21 @@ shoot_count_monitoring_v1_vis_server <- function(id, input_list) {
       
       df_fg <- df %>%
         filter(!is.na(functional_group)) %>%
-        group_by(year, site_name, transect, quadrat, functional_group) %>%
-        summarize(shoot_density_m2 = sum(shoot_density_m2, na.rm = T)) %>%
+        # Quadrat numbers repeat in every survey, so the survey must be in the key
+        group_by(sample_event_id, site_name, transect, quadrat, functional_group) %>%
+        summarize(shoot_density_m2 = sum(shoot_density_m2, na.rm = T),
+                  sample_collection_date = min(sample_collection_date)) %>%
         ungroup() %>%
         rename(density_type = functional_group)
       
       df_sp <- df %>%
-        select(year, site_name, transect, quadrat, scientific_name, shoot_density_m2) %>%
+        select(sample_event_id, sample_collection_date, site_name, transect, quadrat, scientific_name, shoot_density_m2) %>%
         rename(density_type = scientific_name)
       
-      df_viz <- bind_rows(df_fg, df_sp) %>%
-        group_by(year, site_name, density_type) %>%
-        summarize(shoot_density_m2 = mean(shoot_density_m2, na.rm = T))
-      
-      plot <- marinegeo.utils::viz_mg_timeseries_annual(
-        df = df_viz,
+      plot <- plot_survey_timeseries(
+        df = bind_rows(df_fg, df_sp),
+        axis = input$density_site_timeseries_axis,
         y_var = "shoot_density_m2",
-        x_var = "year",
         y_label = "Mean Shoot Density m2",
         y_grouping_var = "density_type",
         facet_var = "site_name",
@@ -118,26 +118,24 @@ shoot_count_monitoring_v1_vis_server <- function(id, input_list) {
                                                                   scientific_name)) %>%
         filter(!is.na(shoot_density_m2)) %>%
         filter(shoot_density_m2 > 0)
-      
+
       df_fg <- df %>%
         filter(!is.na(functional_group)) %>%
-        group_by(year, site_name, transect, quadrat, functional_group) %>%
-        summarize(shoot_density_m2 = sum(shoot_density_m2, na.rm = T)) %>%
+        # Quadrat numbers repeat in every survey, so the survey must be in the key
+        group_by(sample_event_id, site_name, transect, quadrat, functional_group) %>%
+        summarize(shoot_density_m2 = sum(shoot_density_m2, na.rm = T),
+                  sample_collection_date = min(sample_collection_date)) %>%
         ungroup() %>%
         rename(density_type = functional_group)
-      
+
       df_sp <- df %>%
-        select(year, site_name, transect, quadrat, scientific_name, shoot_density_m2) %>%
+        select(sample_event_id, sample_collection_date, site_name, transect, quadrat, scientific_name, shoot_density_m2) %>%
         rename(density_type = scientific_name)
-      
-      df_viz <- bind_rows(df_fg, df_sp) %>%
-        group_by(year, site_name, density_type) %>%
-        summarize(shoot_density_m2 = mean(shoot_density_m2, na.rm = T))
-      
-      plot <- marinegeo.utils::viz_mg_timeseries_annual(
-        df = df_viz,
+
+      plot <- plot_survey_timeseries(
+        df = bind_rows(df_fg, df_sp),
+        axis = input$density_patch_timeseries_axis,
         y_var = "shoot_density_m2",
-        x_var = "year",
         y_label = "Mean Shoot Density m2",
         y_grouping_var = "density_type",
         facet_var = "site_name",

@@ -121,3 +121,30 @@ test_that("empty character vector for plotly_visible_traces stops with informati
     "non-empty"
   )
 })
+
+# ---------------------------------------------------------------------------
+# Date axis
+# ---------------------------------------------------------------------------
+
+test_that("a date plot gets a plotly date axis and other plots do not", {
+  skip_if_not_installed("plotly")
+
+  date_plot <- viz_mg_timeseries_date(
+    df = data.frame(
+      survey_date = as.Date(c("2025-07-10", "2026-01-15")),
+      cover = c(45, 60),
+      species = "Sp A"
+    ),
+    y_var = "cover",
+    y_label = "Percent cover",
+    y_grouping_var = "species"
+  )
+  date_axis <- plotly::plotly_build(viz_mg_ggplotly(date_plot))$x$layout$xaxis
+  year_axis <- plotly::plotly_build(
+    viz_mg_ggplotly(.ggplotly_plot)
+  )$x$layout$xaxis
+
+  expect_equal(date_axis$type, "date")
+  expect_equal(date_axis$tickmode, "auto")
+  expect_false(identical(year_axis$type, "date"))
+})

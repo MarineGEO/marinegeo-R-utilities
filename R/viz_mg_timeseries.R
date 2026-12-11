@@ -6,6 +6,11 @@
 #' colored line. Optionally, the chart can be faceted by a categorical
 #' variable and y-axis limits can be fixed.
 #'
+#' The function plots the values it is given and does no averaging: `df` must
+#' hold one row per point. Use [viz_mg_summarize_surveys()] with `by = "year"`
+#' to prepare data from sites that may be surveyed several times a year, or
+#' [viz_mg_timeseries_date()] to plot each survey on its sampling date.
+#'
 #' To render the result as an interactive plotly widget, pass the returned
 #' object to [viz_mg_ggplotly()].
 #'
@@ -38,9 +43,10 @@
 #'   interactive widget with [viz_mg_ggplotly()].
 #'
 #' @details
-#' The x-axis is rendered as a discrete scale so that years with no
-#' observations are not interpolated. If `x_var` holds a numeric year column,
-#' convert it to a factor or character before passing to this function.
+#' The x-axis is rendered as a discrete scale. A numeric `x_var` is converted
+#' to a factor covering every year from the first to the last in `df`, so years
+#' with no observations keep their place on the axis. Supply a factor to control
+#' the levels yourself.
 #'
 #' `y_limits` is applied via [ggplot2::ylim()], which drops data points
 #' outside the specified range. Use [ggplot2::coord_cartesian()] directly on
@@ -86,33 +92,170 @@ viz_mg_timeseries_annual <- function(
   facet_num_cols = NULL,
   plot_theme = NULL
 ) {
-  # --- Input validation -------------------------------------------------------
+  .viz_timeseries_validate(
+    df = df,
+    y_var = y_var,
+    x_var = x_var,
+    y_label = y_label,
+    y_limits = y_limits,
+    y_grouping_var = y_grouping_var,
+    facet_var = facet_var,
+    facet_num_cols = facet_num_cols,
+    plot_theme = plot_theme
+  )
+
+  # A discrete scale draws no labels for a numeric column, so convert it.
+  if (is.numeric(df[[x_var]])) {
+    df[[x_var]] <- .viz_year_factor(df[[x_var]])
+  }
+
+  .viz_timeseries_build(
+    df = df,
+    x_scale = ggplot2::scale_x_discrete(drop = FALSE),
+    y_var = y_var,
+    x_var = x_var,
+    x_label = x_var,
+    y_label = y_label,
+    y_limits = y_limits,
+    y_grouping_var = y_grouping_var,
+    facet_var = facet_var,
+    facet_num_cols = facet_num_cols,
+    plot_theme = plot_theme
+  )
+}
+
+#' Plot time-series data by sampling date
+#'
+#' @description
+#' Like [viz_mg_timeseries_annual()], but the x-axis is a continuous calendar
+#' axis and each point sits on the date it was sampled. Use it for sites
+#' surveyed several times a year, or to see whether a change between years could
+#' reflect when in the year the data were collected.
+#'
+#' The function plots the values it is given and does no averaging: `df` must
+#' hold one row per point. Use [viz_mg_summarize_surveys()] to prepare it.
+#'
+#' @inheritParams viz_mg_timeseries_annual
+#' @param x_var Character scalar. Name of the `Date` column in `df` to map to
+#'   the x-axis. Defaults to `"survey_date"`, the column returned by
+#'   [viz_mg_summarize_surveys()].
+#'
+#' @inherit viz_mg_timeseries_annual return
+#'
+#' @details
+#' Lines connect consecutive points in date order, including across surveys in
+#' which a group has no row.
+#'
+#' `y_limits` is applied via [ggplot2::ylim()], which drops data points
+#' outside the specified range.
+#'
+#' @seealso [viz_mg_summarize_surveys()], [viz_mg_ggplotly()]
+#'
+#' @export
+#'
+#' @examples
+#' df <- data.frame(
+#'   survey_date = as.Date(c("2025-07-10", "2025-10-12", "2026-01-15")),
+#'   cover       = c(45, 36, 60),
+#'   species     = "Thalassia testudinum"
+#' )
+#'
+#' viz_mg_timeseries_date(
+#'   df             = df,
+#'   y_var          = "cover",
+#'   y_label        = "Percent cover",
+#'   y_grouping_var = "species"
+#' )
+viz_mg_timeseries_date <- function(
+  df,
+  y_var,
+  x_var = "survey_date",
+  y_label,
+  y_limits = NULL,
+  y_grouping_var,
+  facet_var = NULL,
+  facet_num_cols = NULL,
+  plot_theme = NULL
+) {
+  .viz_timeseries_validate(
+    df = df,
+    y_var = y_var,
+    x_var = x_var,
+    y_label = y_label,
+    y_limits = y_limits,
+    y_grouping_var = y_grouping_var,
+    facet_var = facet_var,
+    facet_num_cols = facet_num_cols,
+    plot_theme = plot_theme
+  )
+
+  if (!inherits(df[[x_var]], "Date")) {
+    stop("`x_var` column '", x_var, "' must be of class Date.")
+  }
+
+  .viz_timeseries_build(
+    df = df,
+    x_scale = ggplot2::scale_x_date(date_labels = "%b %Y"),
+    y_var = y_var,
+    x_var = x_var,
+    x_label = "Sampling date",
+    y_label = y_label,
+    y_limits = y_limits,
+    y_grouping_var = y_grouping_var,
+    facet_var = facet_var,
+    facet_num_cols = facet_num_cols,
+    plot_theme = plot_theme
+  )
+}
+
+# ---------------------------------------------------------------------------
+# Internal helpers shared by the viz_mg_* functions
+# ---------------------------------------------------------------------------
+
+.viz_assert_chr_scalar <- function(x, name) {
+  if (!is.character(x) || length(x) != 1L || is.na(x)) {
+    stop("`", name, "` must be a single non-NA character string.")
+  }
+}
+
+.viz_assert_column <- function(df, col, name) {
+  .viz_assert_chr_scalar(col, name)
+  if (!col %in% colnames(df)) {
+    stop("`", name, "` column '", col, "' not found in `df`.")
+  }
+}
+
+# Numeric years to a factor that keeps a place for years without data.
+.viz_year_factor <- function(x) {
+  values <- sort(unique(x[is.finite(x)]))
+  if (length(values) > 0 && all(values == floor(values))) {
+    values <- seq(min(values), max(values))
+  }
+  factor(x, levels = values)
+}
+
+.viz_timeseries_validate <- function(
+  df,
+  y_var,
+  x_var,
+  y_label,
+  y_limits,
+  y_grouping_var,
+  facet_var,
+  facet_num_cols,
+  plot_theme
+) {
   if (!is.data.frame(df)) {
     stop("`df` must be a data frame.")
   }
 
-  .assert_chr_scalar <- function(x, name) {
-    if (!is.character(x) || length(x) != 1L || is.na(x)) {
-      stop(paste0("`", name, "` must be a single non-NA character string."))
-    }
-  }
-  .assert_chr_scalar(y_var, "y_var")
-  .assert_chr_scalar(x_var, "x_var")
-  .assert_chr_scalar(y_grouping_var, "y_grouping_var")
-  .assert_chr_scalar(y_label, "y_label")
-
-  .assert_col_exists <- function(col, name) {
-    if (!col %in% colnames(df)) {
-      stop(paste0("`", name, "` column '", col, "' not found in `df`."))
-    }
-  }
-  .assert_col_exists(y_var, "y_var")
-  .assert_col_exists(x_var, "x_var")
-  .assert_col_exists(y_grouping_var, "y_grouping_var")
+  .viz_assert_column(df, y_var, "y_var")
+  .viz_assert_column(df, x_var, "x_var")
+  .viz_assert_column(df, y_grouping_var, "y_grouping_var")
+  .viz_assert_chr_scalar(y_label, "y_label")
 
   if (!is.null(facet_var)) {
-    .assert_chr_scalar(facet_var, "facet_var")
-    .assert_col_exists(facet_var, "facet_var")
+    .viz_assert_column(df, facet_var, "facet_var")
   }
 
   if (!is.null(y_limits)) {
@@ -139,7 +282,22 @@ viz_mg_timeseries_annual <- function(
     )
   }
 
-  # --- Build plot -------------------------------------------------------------
+  invisible(NULL)
+}
+
+.viz_timeseries_build <- function(
+  df,
+  x_scale,
+  y_var,
+  x_var,
+  x_label,
+  y_label,
+  y_limits,
+  y_grouping_var,
+  facet_var,
+  facet_num_cols,
+  plot_theme
+) {
   plot <- ggplot2::ggplot(
     df,
     ggplot2::aes(
@@ -151,9 +309,9 @@ viz_mg_timeseries_annual <- function(
   ) +
     ggplot2::geom_line(linewidth = 1) +
     ggplot2::geom_point() +
-    ggplot2::scale_x_discrete(drop = FALSE) +
+    x_scale +
     ggplot2::ylab(y_label) +
-    ggplot2::xlab(x_var)
+    ggplot2::xlab(x_label)
 
   if (!is.null(facet_var)) {
     if (!is.null(facet_num_cols)) {
