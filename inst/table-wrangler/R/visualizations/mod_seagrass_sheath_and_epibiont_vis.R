@@ -122,7 +122,7 @@ sheath_and_epibiont_monitoring_v1_vis_server <- function(id, input_list) {
       functional_groups <- "Seagrass"
       
       df <- load_additional_seagrass() %>%
-        mutate(functional_group = utl_mg_assign_functional_groups("vegetation",
+        mutate(functional_group = utl_mg_assign_functional_groups("seagrass_cover",
                                                                   functional_groups,
                                                                   scientific_name)) %>%
         filter(!is.na(shoot_length_mm))
