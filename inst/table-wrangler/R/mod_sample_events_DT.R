@@ -576,7 +576,7 @@ sample_event_server <- function(id, input_list) {
           # ) %>%
           mutate(
             functional_group = utl_mg_assign_ancestor_labels(
-              fg_tree = "vegetation",
+              fg_tree = "seagrass_cover",
               scientific_names = scientific_name,
               type = "primary"
             )

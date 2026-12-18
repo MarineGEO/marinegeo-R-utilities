@@ -409,3 +409,78 @@ test_that("zero-row data frame does not error", {
   )
 })
 
+
+# ---------------------------------------------------------------------------
+# Numeric years
+# ---------------------------------------------------------------------------
+
+test_that("numeric years are labeled, including years without data", {
+  df <- data.frame(year = c(2022, 2024, 2025), cover = 1:3, species = "Sp A")
+
+  plot <- viz_mg_timeseries_annual(
+    df             = df,
+    y_var          = "cover",
+    y_label        = "Percent cover",
+    y_grouping_var = "species"
+  )
+  x_axis <- ggplot2::ggplot_build(plot)$layout$panel_params[[1]]$x
+
+  expect_equal(x_axis$get_labels(), c("2022", "2023", "2024", "2025"))
+})
+
+# ---------------------------------------------------------------------------
+# viz_mg_timeseries_date()
+# ---------------------------------------------------------------------------
+
+.date_df <- data.frame(
+  survey_date = as.Date(c("2025-07-10", "2025-10-12", "2026-01-15")),
+  cover       = c(45, 36, 60),
+  species     = "Sp A",
+  site        = c("Site A", "Site A", "Site B"),
+  stringsAsFactors = FALSE
+)
+
+test_that("date plot places points on their sampling dates", {
+  plot <- viz_mg_timeseries_date(
+    df             = .date_df,
+    y_var          = "cover",
+    y_label        = "Percent cover",
+    y_grouping_var = "species"
+  )
+
+  expect_s3_class(plot$scales$get_scales("x"), "ScaleContinuousDate")
+  expect_equal(
+    as.numeric(ggplot2::layer_data(plot, 2)$x),
+    as.numeric(.date_df$survey_date)
+  )
+})
+
+test_that("date plot accepts facets, y limits and a theme", {
+  expect_no_error(
+    viz_mg_timeseries_date(
+      df             = .date_df,
+      y_var          = "cover",
+      y_label        = "Percent cover",
+      y_grouping_var = "species",
+      facet_var      = "site",
+      facet_num_cols = 1,
+      y_limits       = c(0, 100),
+      plot_theme     = ggplot2::theme_bw()
+    )
+  )
+})
+
+test_that("date plot stops when x_var is not a Date", {
+  df <- .date_df
+  df$survey_date <- as.character(df$survey_date)
+
+  expect_error(
+    viz_mg_timeseries_date(
+      df             = df,
+      y_var          = "cover",
+      y_label        = "Percent cover",
+      y_grouping_var = "species"
+    ),
+    "class Date"
+  )
+})

@@ -16,6 +16,7 @@ sheath_and_epibiont_monitoring_v1_vis_UI <- function(id) {
       ),
       card(card_header("Shoot Length Timeseries Lineplot"),
            full_screen = T,
+           timeseries_axis_input(ns("shoot_length_timeseries_axis")),
            plotlyOutput(ns("shoot_length_timeseries_lineplot"))
       ),
       
@@ -121,30 +122,28 @@ sheath_and_epibiont_monitoring_v1_vis_server <- function(id, input_list) {
       functional_groups <- "Seagrass"
       
       df <- load_additional_seagrass() %>%
-        mutate(functional_group = utl_mg_assign_functional_groups("vegetation",
+        mutate(functional_group = utl_mg_assign_functional_groups("seagrass_cover",
                                                                   functional_groups,
                                                                   scientific_name)) %>%
         filter(!is.na(shoot_length_mm))
       
       df_fg <- df %>%
         filter(!is.na(functional_group)) %>%
-        group_by(year, site_name, transect, quadrat, functional_group) %>%
-        summarize(shoot_length_mm = mean(shoot_length_mm, na.rm = T)) %>%
+        # Quadrat numbers repeat in every survey, so the survey must be in the key
+        group_by(sample_event_id, site_name, transect, quadrat, functional_group) %>%
+        summarize(shoot_length_mm = mean(shoot_length_mm, na.rm = T),
+                  sample_collection_date = min(sample_collection_date)) %>%
         ungroup() %>%
         rename(type = functional_group)
       
       df_sp <- df %>%
-        select(year, site_name, transect, quadrat, scientific_name, shoot_length_mm) %>%
+        select(sample_event_id, sample_collection_date, site_name, transect, quadrat, scientific_name, shoot_length_mm) %>%
         rename(type = scientific_name)
-      
-      df_viz <- bind_rows(df_fg, df_sp) %>%
-        group_by(year, site_name, type) %>%
-        summarize(shoot_length_mm = mean(shoot_length_mm, na.rm = T))
-      
-      plot <- marinegeo.utils::viz_mg_timeseries_annual(
-        df = df_viz,
+
+      plot <- plot_survey_timeseries(
+        df = bind_rows(df_fg, df_sp),
+        axis = input$shoot_length_timeseries_axis,
         y_var = "shoot_length_mm",
-        x_var = "year",
         y_label = "Mean Shoot Length mm",
         y_grouping_var = "type",
         facet_var = "site_name",
