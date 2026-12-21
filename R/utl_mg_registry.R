@@ -28,15 +28,18 @@
 #'
 #' **`partner_codes`**
 #' - `partner_code` — Unique partner identifier (e.g., `"USA-MDA"`).
-#' - `name` — Human-readable partner name.
+#' - `partner_name` — Human-readable partner name.
 #' - `institution` — Affiliated institution.
-#' - `country` — Country of the partner.
-#' - `type` — Partner type: `"observatory"` or `"project"`.
+#' - `partner_type` — Partner type: `"observatory"` or `"project"`.
 #'
 #' **`site_codes`**
 #' - `partner_code` — Links to `partner_codes`.
 #' - `site_code` — Machine-readable unique site identifier (e.g., `"BIS-001"`).
 #' - `site_name` — Human-readable site name.
+#' - `country` — ISO 3166-1 alpha-3 code of the country the site is in (e.g.,
+#'   `"USA"`, `"HKG"`). Country is recorded per site, not per partner: a
+#'   partner's sites need not share one country, and the `partner_code` prefix
+#'   is not always the ISO code, so use this column rather than parsing it.
 #' - `habitat` — Dominant habitat type (e.g., `"seagrass"`, `"coral reef"`).
 #' - `latitude` — Decimal latitude (may be `NA`).
 #' - `longitude` — Decimal longitude (may be `NA`).
