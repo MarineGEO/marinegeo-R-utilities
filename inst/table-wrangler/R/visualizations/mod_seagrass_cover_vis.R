@@ -15,6 +15,7 @@ seagrass_cover_monitoring_v1_vis_UI <- function(id) {
       card(
         card_header("Percent Cover Timeseries Line Plot"),
         full_screen = TRUE,
+        timeseries_axis_input(ns("cover_timeseries_axis")),
         plotlyOutput(ns("seagrass_cover_timeseries_lineplot"))
       )
     )
@@ -28,7 +29,7 @@ seagrass_cover_monitoring_v1_vis_server <- function(id, input_list) {
     load_additional_seagrass <- reactive({
       df <- bind_rows(
         marinegeo.utils::db_arrow_marinegeo(input_list$output_table_id) %>%
-          filter(input_filename != input_list$data_filename,
+          filter(!input_filename %in% input_list$loaded_input_filenames,
                  partner_code %in% unique(input_list$out_df$partner_code)) %>%
           collect(),
         input_list$out_df
@@ -69,14 +70,16 @@ seagrass_cover_monitoring_v1_vis_server <- function(id, input_list) {
       functional_groups <- c("Algae", "Seagrass")
       
       df <- load_additional_seagrass() %>%
-        mutate(functional_group = utl_mg_assign_functional_groups("vegetation",
+        mutate(functional_group = utl_mg_assign_functional_groups("seagrass_cover",
                                                                   functional_groups,
                                                                   scientific_name))
       
       df_fg <- df %>%
         filter(!is.na(functional_group)) %>%
-        group_by(year, site_name, transect, quadrat, functional_group) %>%
-        summarize(percent_cover = sum(percent_cover)) %>%
+        # Quadrat numbers repeat in every survey, so the survey must be in the key
+        group_by(sample_event_id, site_name, transect, quadrat, functional_group) %>%
+        summarize(percent_cover = sum(percent_cover),
+                  sample_collection_date = min(sample_collection_date)) %>%
         mutate(percent_cover = case_when(
           percent_cover > 100 ~ 100,
           T ~ percent_cover
@@ -85,21 +88,17 @@ seagrass_cover_monitoring_v1_vis_server <- function(id, input_list) {
         rename(cover_type = functional_group)
       
       df_sp <- df %>%
-        select(year, site_name, transect, quadrat, scientific_name, percent_cover) %>%
+        select(sample_event_id, sample_collection_date, site_name, transect, quadrat, scientific_name, percent_cover) %>%
         rename(cover_type = scientific_name) %>%
         mutate(percent_cover = case_when(
           percent_cover > 100 ~ 100,
           T ~ percent_cover
         ))
       
-      df_viz <- bind_rows(df_fg, df_sp) %>%
-        group_by(year, site_name, cover_type) %>%
-        summarize(percent_cover = mean(percent_cover, na.rm = T))
-      
-      plot <- marinegeo.utils::viz_mg_timeseries_annual(
-          df = df_viz,
+      plot <- plot_survey_timeseries(
+          df = bind_rows(df_fg, df_sp),
+          axis = input$cover_timeseries_axis,
           y_var = "percent_cover",
-          x_var = "year",
           y_label = "Mean Percent Cover",
           y_limits = c(0,100),
           y_grouping_var = "cover_type",

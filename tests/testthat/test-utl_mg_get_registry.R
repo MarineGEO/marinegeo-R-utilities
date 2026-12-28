@@ -4,10 +4,9 @@
 
 .partner_codes <- data.frame(
   partner_code = c("USA-MDA", "BLZ-CBC", "AUS-SYD"),
-  name = c("Maryland", "Calabash Caye", "Sydney"),
+  partner_name = c("Maryland", "Calabash Caye", "Sydney"),
   institution = c("SERC", "BCB", "UNSW"),
-  country = c("USA", "Belize", "Australia"),
-  type = c("observatory", "project", "observatory"),
+  partner_type = c("observatory", "project", "observatory"),
   stringsAsFactors = FALSE
 )
 
@@ -15,6 +14,7 @@
   partner_code = c("USA-MDA", "USA-MDA", "BLZ-CBC"),
   site_code = c("RHO-001", "CHB-001", "CCN-001"),
   site_name = c("Rhode River", "Chesapeake Bay", "Calabash Caye North"),
+  country = c("USA", "USA", "BLZ"),
   habitat = c("seagrass", "estuary", "coral reef"),
   latitude = c(38.88, 38.72, 17.21),
   longitude = c(-76.55, -76.40, -87.90),
@@ -150,9 +150,10 @@ test_that("returns full partner_codes table with expected columns", {
 
   expect_s3_class(result, "data.frame")
   expect_true(all(
-    c("partner_code", "name", "institution", "country", "type") %in%
+    c("partner_code", "partner_name", "institution", "partner_type") %in%
       colnames(result)
   ))
+  expect_false("country" %in% colnames(result))
   expect_equal(nrow(result), nrow(.partner_codes))
 })
 
@@ -170,6 +171,7 @@ test_that("returns full site_codes table with expected columns", {
       "partner_code",
       "site_code",
       "site_name",
+      "country",
       "habitat",
       "latitude",
       "longitude"

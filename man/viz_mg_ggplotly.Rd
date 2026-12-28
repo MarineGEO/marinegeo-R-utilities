@@ -31,6 +31,9 @@ strings as they appear in the data column mapped to \code{color} or \code{group}
 Setting \code{"legendonly"} visibility hides a trace from the plot while keeping
 it in the legend so users can click to show it. This is useful when a chart
 has many groups and only a subset is relevant by default.
+
+When the plot has a date x-axis, such as one from
+\code{\link[=viz_mg_timeseries_date]{viz_mg_timeseries_date()}}, its tick labels update as the user zooms.
 }
 \examples{
 df <- data.frame(

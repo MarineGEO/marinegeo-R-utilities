@@ -60,13 +60,19 @@ monitoring data. Each level of \code{y_grouping_var} is drawn as a separate
 colored line. Optionally, the chart can be faceted by a categorical
 variable and y-axis limits can be fixed.
 
+The function plots the values it is given and does no averaging: \code{df} must
+hold one row per point. Use \code{\link[=viz_mg_summarize_surveys]{viz_mg_summarize_surveys()}} with \code{by = "year"}
+to prepare data from sites that may be surveyed several times a year, or
+\code{\link[=viz_mg_timeseries_date]{viz_mg_timeseries_date()}} to plot each survey on its sampling date.
+
 To render the result as an interactive plotly widget, pass the returned
 object to \code{\link[=viz_mg_ggplotly]{viz_mg_ggplotly()}}.
 }
 \details{
-The x-axis is rendered as a discrete scale so that years with no
-observations are not interpolated. If \code{x_var} holds a numeric year column,
-convert it to a factor or character before passing to this function.
+The x-axis is rendered as a discrete scale. A numeric \code{x_var} is converted
+to a factor covering every year from the first to the last in \code{df}, so years
+with no observations keep their place on the axis. Supply a factor to control
+the levels yourself.
 
 \code{y_limits} is applied via \code{\link[ggplot2:ylim]{ggplot2::ylim()}}, which drops data points
 outside the specified range. Use \code{\link[ggplot2:coord_cartesian]{ggplot2::coord_cartesian()}} directly on

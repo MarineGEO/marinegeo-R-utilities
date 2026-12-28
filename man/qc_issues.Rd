@@ -30,6 +30,22 @@ condition applied), or \code{NA}.}
 \item{\code{table}}{Character. Which table the issue is in. \code{NA} for a
 single-table run, where \code{\link[=qc_run]{qc_run()}} records the table in the \code{table_id}
 attribute instead.}
+\item{\code{row_uuid}}{Character. The \code{row_uuid} of the row at \code{row}, filled
+in by \code{\link[=qc_run]{qc_run()}} from the same data the checks ran on. \code{NA} where \code{row}
+is \code{NA} or the data has no \code{row_uuid} column, and always \code{NA} from a bare
+\verb{qc_check_*()} call. Use this, not \code{row}, to tie an issue back to its
+L2 row: a row number goes stale as soon as the data is sorted or
+filtered.}
+\item{\code{group_selector}}{Character. For an aggregation issue (one per
+failing group, with \code{row = NA}), the group's key as a canonical
+annotation selector (see \code{\link[=utl_mg_format_selector]{utl_mg_format_selector()}}), including
+\code{table_id}, e.g. \code{"panel_id=P2;sample_event_id=...;table_id=..."}. A
+QC waiver whose selector is a subset of it acknowledges the issue. \code{NA}
+for every other check.}
+\item{\code{annotation_id}}{Character. The \code{qc_waiver} annotation that
+acknowledges this issue, when \code{\link[=qc_run]{qc_run()}} was given \code{annotations}, or
+\code{NA} if the issue is open. An acknowledged issue keeps its \code{severity}
+but does not count toward \code{status}.}
 }
 
 Because it is an ordinary tibble, results are inspected and subset with
@@ -68,8 +84,8 @@ rule bundles were published under and where they came from, e.g.
 \code{"rules schema v1, ref main"}, or \code{"rules schema: offline"} when no
 manifest was read. Printed in the console report's footer. \code{NULL} for a
 bare \verb{qc_check_*()} result, which resolves no rules of its own.}
-\item{\code{status}}{The worst severity present: \code{"fail"} > \code{"warn"} >
-\code{"pass"}.}
+\item{\code{status}}{The worst severity among open (unacknowledged) issues:
+\code{"fail"} > \code{"warn"} > \code{"pass"}.}
 }
 }
 \keyword{internal}

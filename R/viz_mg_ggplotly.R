@@ -23,6 +23,9 @@
 #' it in the legend so users can click to show it. This is useful when a chart
 #' has many groups and only a subset is relevant by default.
 #'
+#' When the plot has a date x-axis, such as one from
+#' [viz_mg_timeseries_date()], its tick labels update as the user zooms.
+#'
 #' @export
 #'
 #' @examples
@@ -65,7 +68,16 @@ viz_mg_ggplotly <- function(plot, plotly_visible_traces = NULL) {
   }
 
   # --- Convert and apply trace visibility ------------------------------------
-  plot <- plotly::ggplotly(plot)
+  # ggplotly() normally freezes the tick labels drawn by ggplot2, which leaves a
+  # date axis without useful labels once the user zooms in.
+  has_date_axis <- inherits(
+    plot$scales$get_scales("x"),
+    "ScaleContinuousDate"
+  )
+  plot <- plotly::ggplotly(
+    plot,
+    dynamicTicks = if (has_date_axis) "x" else FALSE
+  )
 
   if (!is.null(plotly_visible_traces)) {
     plot$x$data <- purrr::map(plot$x$data, function(trace) {

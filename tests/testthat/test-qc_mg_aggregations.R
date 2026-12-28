@@ -277,3 +277,29 @@ test_that("every registered table and column exists in the metadata", {
     )
   }
 })
+
+test_that("an aggregation issue records its group as a canonical selector", {
+  result <- qc_check_aggregation(.agg_panel, "fouling-cover-v1")
+
+  expect_equal(
+    result$group_selector,
+    utl_mg_format_selector(list(
+      sample_event_id = "USA-XYZ_SITE-001_2025",
+      panel_id = "P2",
+      deployment_period = "3-month",
+      table_id = "fouling-cover-v1"
+    ))
+  )
+})
+
+test_that("an NA group key is left out of group_selector", {
+  failures <- tibble::tibble(
+    sample_event_id = "E1",
+    panel_id = NA_character_,
+    observed = 90,
+    expected = 100
+  )
+  sel <- .qc_group_selectors(failures, c("sample_event_id", "panel_id"), "t1")
+
+  expect_equal(sel, "sample_event_id=E1;table_id=t1")
+})

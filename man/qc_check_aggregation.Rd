@@ -29,6 +29,9 @@ Both are \code{"fail"}. \code{row} is \code{NA} because a finding spans a group 
 than sitting in one row; \code{column} and \code{col_index} identify the aggregated
 column (\code{point_count}); \code{value} holds the observed aggregate; and \code{detail}
 names the group key, the observed aggregate and the expected total.
+\code{group_selector} holds the same group key as a canonical annotation
+selector, with \code{table_id} added, so a \code{qc_waiver} annotation can
+acknowledge the group (see \code{\link[=qc_run]{qc_run()}}).
 \code{rule_id} is \code{NA} — these issues come from code, not from a rule table.
 }
 \description{

@@ -38,10 +38,9 @@ optionally filtered to a subset of rows. All data frame tables stored in
 \strong{\code{partner_codes}}
 \itemize{
 \item \code{partner_code} — Unique partner identifier (e.g., \code{"USA-MDA"}).
-\item \code{name} — Human-readable partner name.
+\item \code{partner_name} — Human-readable partner name.
 \item \code{institution} — Affiliated institution.
-\item \code{country} — Country of the partner.
-\item \code{type} — Partner type: \code{"observatory"} or \code{"project"}.
+\item \code{partner_type} — Partner type: \code{"observatory"} or \code{"project"}.
 }
 
 \strong{\code{site_codes}}
@@ -49,6 +48,10 @@ optionally filtered to a subset of rows. All data frame tables stored in
 \item \code{partner_code} — Links to \code{partner_codes}.
 \item \code{site_code} — Machine-readable unique site identifier (e.g., \code{"BIS-001"}).
 \item \code{site_name} — Human-readable site name.
+\item \code{country} — ISO 3166-1 alpha-3 code of the country the site is in (e.g.,
+\code{"USA"}, \code{"HKG"}). Country is recorded per site, not per partner: a
+partner's sites need not share one country, and the \code{partner_code} prefix
+is not always the ISO code, so use this column rather than parsing it.
 \item \code{habitat} — Dominant habitat type (e.g., \code{"seagrass"}, \code{"coral reef"}).
 \item \code{latitude} — Decimal latitude (may be \code{NA}).
 \item \code{longitude} — Decimal longitude (may be \code{NA}).

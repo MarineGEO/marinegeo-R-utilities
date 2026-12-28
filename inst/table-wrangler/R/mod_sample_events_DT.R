@@ -145,8 +145,27 @@ sample_event_server <- function(id, input_list) {
         
       })
       
+      ## Selections for annotations ####
+      # Rows selected in a summary table that carries sample_event_id are
+      # offered to the annotations module as sample-event keys.
+      capture_selection <- function(output_name, df_reactive) {
+        observeEvent(input[[paste0(output_name, "_rows_selected")]], {
+          rows <- input[[paste0(output_name, "_rows_selected")]]
+          df <- df_reactive()
+          keys <- intersect(c("sample_event_id", "transect"), names(df))
+          if (length(rows) == 0 || !"sample_event_id" %in% keys) {
+            return()
+          }
+          input_list$sample_event_selection <- list(
+            source = output_name,
+            rows = dplyr::ungroup(df)[rows, keys, drop = FALSE]
+          )
+          input_list$last_selection_source <- "se"
+        })
+      }
+
       ## Cross-Habitats ####
-      output$num_uniq_quadrats <- renderDT({
+      uniq_quadrats_df <- reactive({
         
         if(!("quadrat" %in% colnames(input_list$out_df))){
           df <- tibble(status = "Quadrat column not in table")
@@ -173,18 +192,23 @@ sample_event_server <- function(id, input_list) {
           }
         }
         
-        df %>%
+        df
+      })
+
+      output$num_uniq_quadrats <- renderDT({
+        uniq_quadrats_df() %>%
           DT::datatable(
             style = "default"
           )
       })
+      capture_selection("num_uniq_quadrats", uniq_quadrats_df)
       
       # Aggregation QC results: the grouped findings the sidebar alert counts.
       # Every aggregation registered for the loaded table is reported, so a
       # table that gains a second one needs no change here. The frames list
       # failing groups only -- that is the .qc_agg_* contract -- so an empty
       # frame is the pass state and gets a status row instead of a blank table.
-      output$grouped_totals <- renderDT({
+      grouped_totals_df <- reactive({
         
         results <- input_list$agg_failures
         
@@ -228,12 +252,17 @@ sample_event_server <- function(id, input_list) {
           
         }
         
-        df %>%
+        df
+      })
+
+      output$grouped_totals <- renderDT({
+        grouped_totals_df() %>%
           DT::datatable(
             style = "default",
             options = list(pageLength = 50)
           )
       })
+      capture_selection("grouped_totals", grouped_totals_df)
       
       output$quadrat_relationships <- renderDT({
         
@@ -309,8 +338,11 @@ sample_event_server <- function(id, input_list) {
       
       ## Reef Life Survey ####
       get_rls_project <- reactive({
-        
-        if(str_starts(input_list$project_directory, "EPA-2024/")){
+
+        # L2 extracts span many files, so there is no single project roster
+        if(is.null(input_list$project_directory)){
+          proj_roster <- NULL
+        } else if(str_starts(input_list$project_directory, "EPA-2024/")){
           proj_roster <- "EPA-2024"
         } else if(str_starts(input_list$project_directory, "PAFF-2025/")){
           proj_roster <- "PAFF-2025"
@@ -418,6 +450,9 @@ sample_event_server <- function(id, input_list) {
         } else if(!"sample_event_id" %in% colnames(input_list$out_df)){ 
           df <- tibble(status = "add sample event ID column!")
           
+        } else if(is.null(input_list$project_directory)){
+          df <- tibble(status = "Roster check is only available for L1 files")
+
         } else if(is.null(get_rls_project())){
           df <- tibble()
           
@@ -493,7 +528,7 @@ sample_event_server <- function(id, input_list) {
               distinct(), 
             
             load_rls_l2_data() %>% 
-              filter(input_filename != input_list$data_filename) %>% 
+              filter(!input_filename %in% input_list$loaded_input_filenames) %>%
               filter(site_name %in% site_names,
                      year(date) == survey_year) %>% 
               collect()
@@ -541,7 +576,7 @@ sample_event_server <- function(id, input_list) {
           # ) %>%
           mutate(
             functional_group = utl_mg_assign_ancestor_labels(
-              fg_tree = "vegetation",
+              fg_tree = "seagrass_cover",
               scientific_names = scientific_name,
               type = "primary"
             )
